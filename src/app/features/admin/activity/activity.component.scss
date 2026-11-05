@@ -95,8 +95,8 @@
     width: auto;
   }
 
-  ::ng-deep .activity-table nz-table {
-    display: block;
-    overflow-x: auto;
+  // `.summary` can wrap anywhere, so without this the Activity column would shrink to almost nothing.
+  ::ng-deep .activity-table table {
+    min-width: 720px;
   }
 }

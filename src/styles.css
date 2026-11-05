@@ -8,3 +8,15 @@
 .ant-image-preview-img {
   display: inline-block;
 }
+
+/*
+ * Keeps phone pages at screen width: a table wider than the screen scrolls sideways inside its own box instead of
+ * stretching the whole page (and the portal layout, which would otherwise grow with its content).
+ */
+.ant-layout {
+  min-width: 0;
+}
+
+.ant-table-content {
+  overflow-x: auto;
+}
