@@ -144,15 +144,66 @@
 
         <!-- Order Summary -->
         <div class="checkout-summary">
+          <nz-card class="section-card voucher-card" nzTitle="Voucher">
+            @if (voucherApplied()) {
+              <div class="pay-option selected voucher">
+                <span nz-icon nzType="tag" class="paymongo-icon"></span>
+                <div class="voucher-text">
+                  <strong>{{ voucherCode }}</strong>
+                  <p>Applied: free shipping on this order.</p>
+                </div>
+                <button
+                  nz-button
+                  nzSize="small"
+                  type="button"
+                  [disabled]="placing()"
+                  (click)="voucherApplied.set(false)"
+                >
+                  Remove
+                </button>
+              </div>
+            } @else {
+              <button
+                type="button"
+                class="pay-option voucher"
+                [disabled]="placing()"
+                (click)="voucherApplied.set(true)"
+              >
+                <span nz-icon nzType="tag" class="paymongo-icon"></span>
+                <div class="voucher-text">
+                  <strong>{{ voucherCode }}</strong>
+                  <p>Free shipping anywhere in the Philippines. Click to apply.</p>
+                </div>
+              </button>
+            }
+          </nz-card>
+
           <nz-card nzTitle="Payment Summary">
             <div class="summary-row">
               <span>Subtotal</span>
               <span>{{ subtotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
             </div>
-            @if (shippingFee()) {
-              <div class="summary-row">
-                <span>Shipping</span>
+            <div class="summary-row">
+              <span
+                >{{ shippingDiscount() ? 'Original Delivery Fee' : 'Shipping' }}
+                @if (shippingArea(); as area) { ({{ area }}) }</span
+              >
+              @if (shippingFee()) {
                 <span>{{ shippingFee() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
+              } @else {
+                <span>Depends on your address</span>
+              }
+            </div>
+            @if (shippingDiscount()) {
+              <div class="summary-row">
+                <span>Free Shipping Discount</span>
+                <span
+                  >-{{ shippingDiscount() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span
+                >
+              </div>
+              <div class="summary-row">
+                <span>Final Delivery Fee</span>
+                <span>{{ finalShippingFee() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
               </div>
             }
             <nz-divider />

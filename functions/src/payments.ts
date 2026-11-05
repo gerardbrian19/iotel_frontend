@@ -26,7 +26,7 @@ import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db } from './app.js';
 import { CANCEL_REQUEST_REASONS } from './cancellations.js';
-import { DELIVERY_ZONES, deliveryZoneOf } from './delivery.js';
+import { DELIVERY_ZONES, FREE_SHIPPING_VOUCHER, deliveryZoneOf } from './delivery.js';
 import {
   CheckoutSessionAttributes,
   Kind,
@@ -37,6 +37,7 @@ import {
   collectionOf,
   docId,
   expireSession,
+  findSession,
   kindOf,
   methodLabel,
   paymongo,
@@ -57,8 +58,6 @@ const APP_ORIGINS = defineString('APP_ORIGINS', {
     'Origins of the IOTEL web app, comma-separated (e.g. http://localhost:4200,https://iotel-e9a72.web.app)',
 });
 
-/** Mirrors SHIPPING_FEE in src/app/core/services/cart.service.ts. 0: no shipping fee is charged. */
-const SHIPPING_FEE = 0;
 /** Unpaid PayMongo orders are cancelled after this long (mirrored in the app's order hints). */
 const UNPAID_ORDER_TTL_MS = 60 * 60 * 1000;
 const MAX_ORDER_LINES = 50;
@@ -185,6 +184,13 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
   const lines = cartLines(req.data?.items);
   const address = shippingAddress(req.data?.address);
   const deliveryZone = deliveryZoneOf(address);
+  const { shippingFee } = DELIVERY_ZONES[deliveryZone];
+  const voucher = req.data?.voucher ?? null;
+  if (voucher !== null && voucher !== FREE_SHIPPING_VOUCHER) {
+    throw new HttpsError('invalid-argument', 'This voucher is not valid.');
+  }
+  // `shippingFee` stays the original fee, so the order can show it next to the discount.
+  const shippingDiscount = voucher ? shippingFee : 0;
   const origin = provider === 'paymongo' ? appOrigin(req.data?.origin) : '';
   if (provider === 'manual') {
     const receivers = await db
@@ -226,7 +232,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
     });
     const subtotal =
       Math.round(items.reduce((sum, item) => sum + item.price * item.qty, 0) * 100) / 100;
-    const total = subtotal + SHIPPING_FEE;
+    const total = subtotal + shippingFee - shippingDiscount;
     const number = (counter.exists ? Number(counter.get('last')) || 0 : 0) + 1;
 
     tx.set(counterRef, { last: number });
@@ -237,7 +243,9 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
       customerEmail: customer.email,
       items,
       subtotal,
-      shippingFee: SHIPPING_FEE,
+      shippingFee,
+      shippingDiscount,
+      ...(voucher ? { voucherCode: voucher } : {}),
       total,
       address,
       payment:
@@ -270,8 +278,8 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
           name: item.name.slice(0, 255),
           quantity: item.qty,
         })),
-        ...(SHIPPING_FEE > 0
-          ? [{ currency: 'PHP', amount: centavos(SHIPPING_FEE), name: 'Shipping', quantity: 1 }]
+        ...(shippingFee > shippingDiscount
+          ? [{ currency: 'PHP', amount: centavos(shippingFee), name: 'Shipping', quantity: 1 }]
           : []),
       ],
       payment_method_types: PAYMENT_METHOD_TYPES,
@@ -412,8 +420,8 @@ export const createBookingCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, 
       ? (payment['checkoutSessionId'] as string)
       : null;
   if (previous) {
-    const open = await paymongo<CheckoutSessionAttributes>('GET', `/checkout_sessions/${previous}`);
-    if (open.attributes.status === 'active') {
+    const open = await findSession(previous);
+    if (open?.attributes.status === 'active') {
       if (payment?.['amount'] === amount) return { checkoutUrl: open.attributes.checkout_url };
       await expireSession(previous);
     }

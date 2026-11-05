@@ -59,6 +59,7 @@ interface InvoiceData {
   lines: InvoiceLine[];
   subtotal: number;
   shippingFee: number;
+  shippingDiscount: number;
   total: number;
   method: string;
   paymentReference: string;
@@ -137,6 +138,7 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
       }),
       subtotal: Number(doc['subtotal']) || 0,
       shippingFee: Number(doc['shippingFee']) || 0,
+      shippingDiscount: Number(doc['shippingDiscount']) || 0,
       total: Number(doc['total']) || 0,
     };
   }
@@ -149,6 +151,7 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
     lines: [{ description: service, qty: 1, unitPrice: amount, amount }],
     subtotal: amount,
     shippingFee: 0,
+    shippingDiscount: 0,
     total: amount,
   };
 }
@@ -181,6 +184,9 @@ function invoiceEmail(data: InvoiceData): { subject: string; text: string; html:
       ? [
           ['Subtotal', peso(data.subtotal)],
           ['Shipping', peso(data.shippingFee)],
+          ...(data.shippingDiscount
+            ? [['Free Shipping Discount', `-${peso(data.shippingDiscount)}`]]
+            : []),
         ]
       : []
   )
@@ -202,6 +208,7 @@ function invoiceEmail(data: InvoiceData): { subject: string; text: string; html:
         )
         .join('\n') +
       (data.shippingFee ? `\nShipping: ${peso(data.shippingFee)}` : '') +
+      (data.shippingDiscount ? `\nFree Shipping Discount: -${peso(data.shippingDiscount)}` : '') +
       `\nTotal paid: ${peso(data.total)}\n${paid ? `${paid}\n` : ''}\n` +
       `The invoice is attached as a PDF.\n\nIOTEL by Goldcomm`,
     html: `<!doctype html>
@@ -327,6 +334,7 @@ function invoicePdf(data: InvoiceData): Promise<Buffer> {
     if (data.shippingFee) {
       total('Subtotal', php(data.subtotal));
       total('Shipping', php(data.shippingFee));
+      if (data.shippingDiscount) total('Free Shipping Discount', `-${php(data.shippingDiscount)}`);
     }
     total('Total paid', php(data.total), true);
     doc.moveDown(2);

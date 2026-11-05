@@ -14,6 +14,7 @@ import {
   UNPAID_ORDER_MINUTES,
 } from '../../../core/payments/payment-methods';
 import { receiverLabel } from '../../../core/payments/manual-payments';
+import { FREE_SHIPPING_VOUCHER } from '../../../core/orders/delivery-estimate';
 import { AddressService } from '../../../core/services/address.service';
 import { CartService } from '../../../core/services/cart.service';
 import { OrderService, PlaceOrder, orderErrorMessage } from '../../../core/services/order.service';
@@ -50,7 +51,13 @@ export class CheckoutComponent {
   readonly items = this.cart.items;
   readonly subtotal = computed(() => this.cart.subtotal);
   readonly shippingFee = computed(() => this.cart.shippingFee);
-  readonly total = computed(() => this.cart.total);
+  readonly shippingArea = computed(() => this.cart.shippingArea);
+  /** Only applied when the customer clicks it, and removable until the order is placed. */
+  readonly voucherApplied = signal(false);
+  readonly voucherCode = FREE_SHIPPING_VOUCHER;
+  readonly shippingDiscount = computed(() => (this.voucherApplied() ? this.shippingFee() : 0));
+  readonly finalShippingFee = computed(() => this.shippingFee() - this.shippingDiscount());
+  readonly total = computed(() => this.cart.total - this.shippingDiscount());
 
   /** Lines that can't be bought as they are (out of stock, not enough stock, price changed); see `CartService`. */
   readonly problems = this.cart.problems;
@@ -125,6 +132,7 @@ export class CheckoutComponent {
         items: this.items(),
         address: { fullName, addressLine, city, province, zip, mobile },
         provider: this.provider(),
+        voucher: this.voucherApplied() ? this.voucherCode : null,
       })
       .subscribe({
         next: ({ orderId, checkoutUrl }) => {

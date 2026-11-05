@@ -1,23 +1,40 @@
 import { DeliveryZone, Order, ShippingAddress } from '../models';
 
 /**
- * How long delivery takes, by where the order goes. The lists and day ranges are mirrored in
+ * How long delivery takes and what it costs, by where the order goes. The lists, day ranges and fees are mirrored in
  * functions/src/delivery.ts, which stamps `deliveryZone` / `estimatedDeliveryFrom` / `estimatedDelivery` on new
- * orders; change both together. Province names are the PSA's (as in `public/locations/index.json`).
+ * orders and is what actually charges the fee; change both together. Province names are the PSA's (as in `public/locations/index.json`).
  */
+/** The free-shipping voucher (a test voucher: anyone can use it on any order). Mirrored in functions/src/delivery.ts. */
+export const FREE_SHIPPING_VOUCHER = 'FREESHIP';
+
 export interface DeliveryZoneInfo {
   label: string;
   /** For sentences: "Cebu (Visayas)". */
   short: string;
   minDays: number;
   maxDays: number;
+  /** Shipping fee per order, in pesos. */
+  shippingFee: number;
 }
 
 export const DELIVERY_ZONES: Record<DeliveryZone, DeliveryZoneInfo> = {
-  'metro-manila': { label: 'Metro Manila', short: 'Metro Manila', minDays: 3, maxDays: 5 },
-  luzon: { label: 'Luzon (outside Metro Manila)', short: 'Luzon', minDays: 5, maxDays: 7 },
-  visayas: { label: 'Visayas', short: 'Visayas', minDays: 7, maxDays: 10 },
-  mindanao: { label: 'Mindanao', short: 'Mindanao', minDays: 7, maxDays: 10 },
+  'metro-manila': {
+    label: 'Metro Manila',
+    short: 'Metro Manila',
+    minDays: 3,
+    maxDays: 5,
+    shippingFee: 400,
+  },
+  luzon: {
+    label: 'Luzon (outside Metro Manila)',
+    short: 'Luzon',
+    minDays: 5,
+    maxDays: 7,
+    shippingFee: 1500,
+  },
+  visayas: { label: 'Visayas', short: 'Visayas', minDays: 7, maxDays: 10, shippingFee: 2000 },
+  mindanao: { label: 'Mindanao', short: 'Mindanao', minDays: 7, maxDays: 10, shippingFee: 2000 },
 };
 
 /** Lower-case, no accents (Las Piñas → las pinas), single spaces, no "City of" / "Province of". */
@@ -125,6 +142,17 @@ export function deliveryEstimate(order: Order): DeliveryEstimate {
   const placed = Number.isNaN(created.getTime()) ? new Date() : created;
   const { minDays, maxDays } = DELIVERY_ZONES[zone];
   return { zone, from: manilaDateKey(placed, minDays), to: manilaDateKey(placed, maxDays) };
+}
+
+/** The shipping fees for sentences, grouped by amount: "Metro Manila ₱400, Luzon ₱1,500, Visayas and Mindanao ₱2,000". */
+export function shippingFeesLabel(): string {
+  const zones = Object.values(DELIVERY_ZONES);
+  return [...new Set(zones.map((z) => z.shippingFee))]
+    .map((fee) => {
+      const names = zones.filter((z) => z.shippingFee === fee).map((z) => z.short);
+      return `${names.join(' and ')} ₱${fee.toLocaleString('en-PH')}`;
+    })
+    .join(', ');
 }
 
 /** "3–5 days". */

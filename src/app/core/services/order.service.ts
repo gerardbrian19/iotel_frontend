@@ -54,6 +54,8 @@ export interface PlaceOrder {
   address: ShippingAddress;
   /** PayMongo checkout, or a GCash / bank transfer the customer sends proof of afterwards. */
   provider: Extract<PaymentProvider, 'paymongo' | 'manual'>;
+  /** A voucher the customer applied; the backend checks it and works out the discount. */
+  voucher: string | null;
 }
 
 /** The new order and, for PayMongo, the checkout page to send the customer to (null for a transfer). */
@@ -105,6 +107,8 @@ function toOrder(snap: QueryDocumentSnapshot<DocumentData>): Order {
     status: ORDER_STATUSES.includes(data['status']) ? data['status'] : 'Pending',
     subtotal: Number(data['subtotal']) || 0,
     shippingFee: Number(data['shippingFee']) || 0,
+    shippingDiscount: Number(data['shippingDiscount']) || 0,
+    voucherCode: data['voucherCode'] ? String(data['voucherCode']) : undefined,
     total: Number(data['total']) || 0,
     payment: toPayment(data['payment']),
     invoice: toInvoice(data['invoice']),
@@ -262,6 +266,7 @@ export class OrderService {
         items: input.items.map((item) => ({ productId: item.productId, qty: item.qty })),
         address: { fullName, addressLine, city, province, zip, mobile },
         provider: input.provider,
+        voucher: input.voucher,
         origin: window.location.origin,
       });
       return res.data;

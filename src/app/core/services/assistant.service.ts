@@ -9,7 +9,7 @@ import {
 import { AddressService } from './address.service';
 import { AuthService } from './auth.service';
 import { BookingService } from './booking.service';
-import { CartService, SHIPPING_FEE } from './cart.service';
+import { CartService } from './cart.service';
 import { FavoritesService } from './favorites.service';
 import { OrderService } from './order.service';
 import { ProductService } from './product.service';
@@ -56,7 +56,6 @@ export class AssistantService {
         shippingFee: this.cart.shippingFee,
         total: this.cart.total,
       },
-      flatShippingFee: SHIPPING_FEE,
       deliveryAddress: this.addresses.defaultAddress(),
       favoritesCount: this.favorites.count(),
       now: new Date(),

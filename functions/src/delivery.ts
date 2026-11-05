@@ -1,7 +1,10 @@
 /**
- * How long delivery takes, by where the order goes: stamped on new orders by `createOrderCheckout`.
- * A copy of the app's core/orders/delivery-estimate.ts (zone lists and day ranges); change both together.
+ * How long delivery takes and what it costs, by where the order goes: stamped on new orders by `createOrderCheckout`.
+ * A copy of the app's core/orders/delivery-estimate.ts (zone lists, day ranges and fees); change both together.
  */
+/** The free-shipping voucher (a test voucher: anyone can use it on any order). Mirrored in the app's delivery-estimate.ts. */
+export const FREE_SHIPPING_VOUCHER = 'FREESHIP';
+
 export type DeliveryZone = 'metro-manila' | 'luzon' | 'visayas' | 'mindanao';
 export interface DeliveryZoneInfo {
   label: string;
@@ -9,13 +12,27 @@ export interface DeliveryZoneInfo {
   short: string;
   minDays: number;
   maxDays: number;
+  /** Shipping fee per order, in pesos. */
+  shippingFee: number;
 }
 
 export const DELIVERY_ZONES: Record<DeliveryZone, DeliveryZoneInfo> = {
-  'metro-manila': { label: 'Metro Manila', short: 'Metro Manila', minDays: 3, maxDays: 5 },
-  luzon: { label: 'Luzon (outside Metro Manila)', short: 'Luzon', minDays: 5, maxDays: 7 },
-  visayas: { label: 'Visayas', short: 'Visayas', minDays: 7, maxDays: 10 },
-  mindanao: { label: 'Mindanao', short: 'Mindanao', minDays: 7, maxDays: 10 },
+  'metro-manila': {
+    label: 'Metro Manila',
+    short: 'Metro Manila',
+    minDays: 3,
+    maxDays: 5,
+    shippingFee: 400,
+  },
+  luzon: {
+    label: 'Luzon (outside Metro Manila)',
+    short: 'Luzon',
+    minDays: 5,
+    maxDays: 7,
+    shippingFee: 1500,
+  },
+  visayas: { label: 'Visayas', short: 'Visayas', minDays: 7, maxDays: 10, shippingFee: 2000 },
+  mindanao: { label: 'Mindanao', short: 'Mindanao', minDays: 7, maxDays: 10, shippingFee: 2000 },
 };
 
 /** Lower-case, no accents (Las Piñas → las pinas), single spaces, no "City of" / "Province of". */

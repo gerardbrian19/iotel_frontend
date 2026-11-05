@@ -74,9 +74,7 @@ export interface AssistantContext {
   /** The viewer's own orders. */
   orders: readonly Order[];
   cart: { items: readonly CartItem[]; subtotal: number; shippingFee: number; total: number };
-  /** The flat shipping fee per order, shown even when the cart is empty. */
-  flatShippingFee: number;
-  /** The customer's default saved address, for delivery times. */
+  /** The customer's default saved address, for delivery times and fees. */
   deliveryAddress: { city: string; province: string } | null;
   favoritesCount: number;
   now: Date;
@@ -558,7 +556,7 @@ function bookingPaymentReply(ctx: AssistantContext): AssistantReply {
     text:
       'Once staff send your quotation, open My Bookings and choose how to pay:\n' +
       bullets([
-        "Pay online on PayMongo's secure page (GCash, Maya, credit or debit card, GrabPay or QR Ph); confirmed as soon as it goes through",
+        "Pay online on PayMongo's secure page by scanning its QR Ph code with GCash, Maya or your bank's app; confirmed as soon as it goes through",
         'Bank / GCash transfer to our account, then upload the screenshot and reference number; confirmed once our team checks it',
         'Pay on site at your appointment, when staff allow it on the quotation',
       ]) +
@@ -1130,12 +1128,20 @@ function titleCase(text: string): string {
   return text.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function shippingReply(ctx: AssistantContext): AssistantReply {
+/** The shipping fee: to a place named in the question, else to the default address, plus every zone. */
+function shippingReply(q: string, ctx: AssistantContext): AssistantReply {
+  const named = findPlaceIn(q);
+  const zone = named?.zone ?? (ctx.deliveryAddress ? deliveryZoneOf(ctx.deliveryAddress) : null);
+  const where = named ? 'there' : 'to your default address';
+  const fees = bullets(
+    ZONE_ORDER.map((z) => `${DELIVERY_ZONES[z].label}: ${peso(DELIVERY_ZONES[z].shippingFee)}`),
+  );
   return {
     text:
-      (ctx.flatShippingFee
-        ? `We ship across the Philippines for a flat ${peso(ctx.flatShippingFee)} per order, no matter how many items. `
-        : 'There is no shipping fee at checkout: you pay only for the products. ') +
+      (zone
+        ? `Shipping ${where} (${DELIVERY_ZONES[zone].short}) is ${peso(DELIVERY_ZONES[zone].shippingFee)} per order.\n\n`
+        : '') +
+      `The fee is per order and depends on the delivery address:\n${fees}\n\n` +
       'Delivery usually takes 3–5 days in Metro Manila, 5–7 days elsewhere in Luzon and 7–10 days to the Visayas and Mindanao. Each order shows its estimated delivery dates once it is placed.',
     links: [MY_ORDERS],
     followUps: [
@@ -1149,7 +1155,7 @@ function shippingReply(ctx: AssistantContext): AssistantReply {
 function orderPaymentReply(): AssistantReply {
   return {
     text:
-      "Pay online through PayMongo's secure checkout (GCash, Maya, credit or debit card, GrabPay or QR Ph): your order is confirmed as soon as the payment goes through, and unpaid online orders are cancelled after an hour.\n\n" +
+      "Pay online through PayMongo's secure checkout by scanning its QR Ph code with GCash, Maya or your bank's app: your order is confirmed as soon as the payment goes through, and unpaid online orders are cancelled after an hour. Card and GrabPay payments aren't available yet.\n\n" +
       'Or, when it is offered at checkout, pay by bank or GCash transfer: send the amount to our account, then upload the screenshot and reference number on your order. We confirm it once our team has checked the transfer. We do not offer Cash on Delivery.\n\n' +
       'Service bookings can be paid the same ways after staff quote the job, and some can be paid on site.',
     links: [{ label: 'Go to cart', url: '/customer/cart' }],
@@ -1185,7 +1191,7 @@ function cartReply(ctx: AssistantContext): AssistantReply {
 function checkoutReply(ctx: AssistantContext): AssistantReply {
   return {
     text:
-      "To check out: add items to your cart, open the cart, then Checkout. Pick a saved shipping address (or add one), choose how to pay and press Pay. Online, you finish on PayMongo's secure page (GCash, Maya, card, GrabPay or QR Ph); by bank / GCash transfer, you send the money and upload the proof on your order." +
+      "To check out: add items to your cart, open the cart, then Checkout. Pick a saved shipping address (or add one), choose how to pay and press Pay. Online, you finish on PayMongo's secure page by scanning its QR Ph code with GCash, Maya or your bank's app; by bank / GCash transfer, you send the money and upload the proof on your order." +
       (ctx.cart.items.length
         ? `\n\nYour cart is ready with ${plural(ctx.cart.items.length, 'product')}.`
         : ''),
@@ -1464,12 +1470,17 @@ export function answer(input: string, ctx: AssistantContext): AssistantReply {
   if (
     findPlaceIn(q) &&
     test(q, /\b(deliver\w*|ship\w*)\b/) &&
-    !test(q, /\b(fee|cost|charge|free)\b/)
+    !test(q, /\b(fee|cost|charge|free|how much|magkano)\b/)
   ) {
     return deliveryTimeReply(q, ctx);
   }
-  if (test(q, /\b(shipping|delivery (fee|charge|cost)|free (shipping|delivery)|do you ship)\b/))
-    return shippingReply(ctx);
+  if (
+    test(
+      q,
+      /\b(shipping|delivery (fee|charge|cost)|free (shipping|delivery)|do you ship|(how much|magkano)\b.*\bdeliver\w*)\b/,
+    )
+  )
+    return shippingReply(q, ctx);
   if (test(q, /\bhow\b.*\b(order|buy|purchase)\b/)) return checkoutReply(ctx);
   if (
     test(q, /\b(order|orders|tracking|track|delivered|parcel|package|shipment|purchase history)\b/)

@@ -66,6 +66,7 @@ export async function paymongo<A>(
     throw new HttpsError(
       'unavailable',
       "We couldn't reach the payment provider. Please try again in a minute.",
+      { status: res.status },
     );
   }
   return body.data;
@@ -74,6 +75,24 @@ export async function paymongo<A>(
 /** PayMongo amounts are in centavos. */
 export function centavos(php: number): number {
   return Math.round(php * 100);
+}
+
+/**
+ * A checkout by id, or null if PayMongo doesn't know it: it belongs to another account (the account changed on
+ * 2026-10-31) and can't be reused. Any other failure still throws, so a PayMongo outage can't open a second checkout.
+ */
+export async function findSession(
+  sessionId: string,
+): Promise<PaymongoResource<CheckoutSessionAttributes> | null> {
+  try {
+    return await paymongo<CheckoutSessionAttributes>('GET', `/checkout_sessions/${sessionId}`);
+  } catch (err) {
+    if (err instanceof HttpsError && (err.details as { status?: number })?.status === 404) {
+      logger.warn('Checkout session not found on this account', { sessionId });
+      return null;
+    }
+    throw err;
+  }
 }
 
 /** Closes a checkout so it can't be paid any more. Best effort: an already expired or paid session just logs. */

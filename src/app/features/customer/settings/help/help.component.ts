@@ -4,7 +4,7 @@ import { NzCollapseModule } from 'ng-zorro-antd/collapse';
 import { NzDividerModule } from 'ng-zorro-antd/divider';
 import { NzIconModule } from 'ng-zorro-antd/icon';
 import { BOOKING_HORIZON_DAYS, BOOKING_LEAD_DAYS } from '../../../../core/booking/schedule';
-import { SHIPPING_FEE } from '../../../../core/services/cart.service';
+import { shippingFeesLabel } from '../../../../core/orders/delivery-estimate';
 
 interface HelpLink {
   icon: string;
@@ -75,9 +75,7 @@ export class HelpComponent {
         },
         {
           question: 'How much is shipping?',
-          answer: SHIPPING_FEE
-            ? `We ship across the Philippines for a flat ₱${SHIPPING_FEE} per order, no matter how many items are in it.`
-            : 'There is no shipping fee at checkout: you pay only for the products.',
+          answer: `The fee is per order and depends on your delivery address: ${shippingFeesLabel()}. Checkout shows the fee for your address before you pay.`,
         },
         {
           question: 'How do I track my order?',

@@ -96,7 +96,11 @@ export interface Order {
   items: OrderItem[];
   status: OrderStatus;
   subtotal: number;
+  /** The fee before any voucher. */
   shippingFee: number;
+  /** Taken off the shipping fee by a voucher; 0 without one. */
+  shippingDiscount: number;
+  voucherCode?: string;
   total: number;
   payment: OrderPayment;
   invoice?: InvoiceInfo;

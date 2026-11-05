@@ -35,6 +35,7 @@ export class CartComponent {
   readonly items = this.cart.items;
   readonly subtotal = computed(() => this.cart.subtotal);
   readonly shippingFee = computed(() => this.cart.shippingFee);
+  readonly shippingArea = computed(() => this.cart.shippingArea);
   readonly total = computed(() => this.cart.total);
 
   confirmClear(): void {

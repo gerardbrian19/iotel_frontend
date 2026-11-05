@@ -26,11 +26,26 @@
         <span>Subtotal</span
         ><span>{{ order().subtotal | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>
       </div>
-      <!-- Orders placed before the shipping fee was removed still show theirs. -->
+      <!-- Orders placed while shipping was free (2026-10-23 to 2026-11) have no fee to show. -->
       @if (order().shippingFee) {
         <div class="od-row">
-          <span>Shipping</span
+          <span>{{ order().shippingDiscount ? 'Original Delivery Fee' : 'Shipping' }}</span
           ><span>{{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>
+        </div>
+      }
+      @if (order().shippingDiscount) {
+        <div class="od-row">
+          <span>Free Shipping Discount ({{ order().voucherCode }})</span
+          ><span
+            >-{{ order().shippingDiscount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span
+          >
+        </div>
+        <div class="od-row">
+          <span>Final Delivery Fee</span
+          ><span>{{
+            order().shippingFee - order().shippingDiscount
+              | currency: 'PHP' : 'symbol-narrow' : '1.0-2'
+          }}</span>
         </div>
       }
       <div class="od-row od-total">

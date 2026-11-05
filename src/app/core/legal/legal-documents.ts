@@ -37,7 +37,7 @@ export interface LegalDocument {
   sections: readonly LegalSection[];
 }
 
-export const TERMS_VERSION = '1.5';
+export const TERMS_VERSION = '1.6';
 export const PRIVACY_VERSION = '1.5';
 
 const CONTACT_CONFIRM =
@@ -203,11 +203,13 @@ export const TERMS_OF_SERVICE: LegalDocument = {
         },
         {
           kind: 'list',
-          items: ['GCash', 'Maya', 'credit or debit card', 'GrabPay', 'QR Ph'],
+          items: [
+            'QR Ph: scan the code shown on the page with GCash, Maya or any bank or e-wallet app that supports QR Ph',
+          ],
         },
         {
           kind: 'p',
-          text: "You enter your card or e-wallet details on PayMongo's page, not in IOTEL, and your payment is also subject to PayMongo's terms and those of your card issuer or e-wallet. Your order or booking is marked Paid only when PayMongo confirms the payment to us. If you leave PayMongo's page without paying, you can pay from the order (Pay now) until it is cancelled. Cash on Delivery is not offered.",
+          text: "Card, GrabPay and other online methods are not available yet; we will update these Terms when they are. You approve the payment in your own e-wallet or bank app, not in IOTEL, and your payment is also subject to PayMongo's terms and those of your bank or e-wallet. Your order or booking is marked Paid only when PayMongo confirms the payment to us. If you leave PayMongo's page without paying, you can pay from the order (Pay now) until it is cancelled. Cash on Delivery is not offered.",
         },
         {
           kind: 'p',
@@ -263,7 +265,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
         {
           kind: 'list',
           items: [
-            'No shipping fee is added at checkout: the amount you pay covers the products only.',
+            'A shipping fee is added at checkout, per order, based on your delivery address: ₱400 in Metro Manila, ₱1,500 elsewhere in Luzon and ₱2,000 in the Visayas and Mindanao. Checkout shows the fee before you pay.',
             'We deliver to the address you choose at checkout. Please make sure it and the mobile number are correct and that someone can receive the order. The address cannot be changed in IOTEL once the order is placed.',
             'The estimated delivery date shown on your order is an estimate, not a guaranteed delivery date. Actual delivery depends on stock, the courier and your location.',
             'When the order ships, we show the courier and, where available, a tracking number.',
