@@ -74,6 +74,8 @@ export interface AssistantContext {
   /** The viewer's own orders. */
   orders: readonly Order[];
   cart: { items: readonly CartItem[]; subtotal: number; shippingFee: number; total: number };
+  /** Names of the couriers customers can choose at checkout. */
+  courierNames: readonly string[];
   /** The customer's default saved address, for delivery times and fees. */
   deliveryAddress: { city: string; province: string } | null;
   favoritesCount: number;
@@ -1128,21 +1130,26 @@ function titleCase(text: string): string {
   return text.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** The shipping fee: to a place named in the question, else to the default address, plus every zone. */
+/** How shipping is priced (weight, courier, area), with the cart's current estimate and the delivery time. */
 function shippingReply(q: string, ctx: AssistantContext): AssistantReply {
   const named = findPlaceIn(q);
   const zone = named?.zone ?? (ctx.deliveryAddress ? deliveryZoneOf(ctx.deliveryAddress) : null);
-  const where = named ? 'there' : 'to your default address';
-  const fees = bullets(
-    ZONE_ORDER.map((z) => `${DELIVERY_ZONES[z].label}: ${peso(DELIVERY_ZONES[z].shippingFee)}`),
-  );
+  const couriers = ctx.courierNames.length
+    ? ` (${ctx.courierNames.join(', ').replace(/, ([^,]*)$/, ' or $1')})`
+    : '';
+  const estimate =
+    ctx.cart.items.length && ctx.cart.shippingFee && !named
+      ? `For your cart right now, checkout estimates ${peso(ctx.cart.shippingFee)}.\n\n`
+      : '';
+  const days = zone
+    ? `Delivery to ${named ? DELIVERY_ZONES[zone].short : 'your default address'} usually takes ${deliveryDaysLabel(zone)}.`
+    : 'Delivery usually takes 3–5 days in Metro Manila, 5–7 days elsewhere in Luzon and 7–10 days to the Visayas and Mindanao.';
   return {
     text:
-      (zone
-        ? `Shipping ${where} (${DELIVERY_ZONES[zone].short}) is ${peso(DELIVERY_ZONES[zone].shippingFee)} per order.\n\n`
-        : '') +
-      `The fee is per order and depends on the delivery address:\n${fees}\n\n` +
-      'Delivery usually takes 3–5 days in Metro Manila, 5–7 days elsewhere in Luzon and 7–10 days to the Visayas and Mindanao. Each order shows its estimated delivery dates once it is placed.',
+      estimate +
+      `Shipping is worked out from your order's total weight and your delivery area, using the rates of the couriers we ship with${couriers}: a light order costs less than a heavy one, and checkout shows the fee before you pay.\n\n` +
+      "It's an estimate, because we bring the parcel to the courier ourselves. If the courier charges more, we'll tell you before collecting anything.\n\n" +
+      days,
     links: [MY_ORDERS],
     followUps: [
       'How long does delivery take?',

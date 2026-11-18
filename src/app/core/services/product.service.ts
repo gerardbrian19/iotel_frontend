@@ -11,6 +11,7 @@ import {
 import { Observable, from, map } from 'rxjs';
 import { FIRESTORE } from '../firebase/firebase';
 import { Product } from '../models';
+import { toMeasure } from '../shipping/shipping-calc';
 import { AuthService } from './auth.service';
 
 const COLLECTION = 'products';
@@ -46,7 +47,22 @@ export function toProduct(id: string, data: DocumentData): Product {
     searchKeywords: Array.isArray(data['searchKeywords']) ? data['searchKeywords'].map(String) : [],
     ratingAverage: ratingCount > 0 ? (Number(data['ratingSum']) || 0) / ratingCount : null,
     ratingCount,
+    weightKg: toMeasure(data['weightKg']),
+    lengthCm: toMeasure(data['lengthCm']),
+    widthCm: toMeasure(data['widthCm']),
+    heightCm: toMeasure(data['heightCm']),
   };
+}
+
+/** The shipping measures that differ from the product's current ones (missing and null both mean "not set"). */
+export function changedMeasures(
+  current: Product | undefined,
+  next: Pick<Product, 'weightKg' | 'lengthCm' | 'widthCm' | 'heightCm'>,
+): Partial<ProductInput> {
+  const keys = ['weightKg', 'lengthCm', 'widthCm', 'heightCm'] as const;
+  return Object.fromEntries(
+    keys.filter((k) => !current || current[k] !== next[k]).map((k) => [k, next[k]]),
+  );
 }
 
 /** Maps app fields back to document fields (`price` is stored as `srp`); only keys that are present are written. */
@@ -154,6 +170,17 @@ export class ProductService {
   /** Shows or hides a product in the storefront. */
   setActive(id: string, isActive: boolean): Observable<void> {
     return this.update(id, { isActive });
+  }
+
+  /**
+   * Staff and admins: one unit's shipping weight and packed size (null clears a value). Only values that differ from
+   * the stored ones are written, so the activity log doesn't report untouched fields as edited.
+   */
+  setShippingDetails(
+    id: string,
+    details: Pick<Product, 'weightKg' | 'lengthCm' | 'widthCm' | 'heightCm'>,
+  ): Observable<void> {
+    return this.update(id, changedMeasures(this.byId().get(id), details));
   }
 
   adjustStock(id: string, qty: number): Observable<void> {

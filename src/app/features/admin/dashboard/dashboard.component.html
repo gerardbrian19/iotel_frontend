@@ -18,7 +18,7 @@
       </nz-statistic>
     </nz-card>
     <nz-card class="kpi-card">
-      <nz-statistic [nzValue]="revenue()" nzTitle="Revenue (Delivered)" nzPrefix="₱">
+      <nz-statistic [nzValue]="revenue()" nzTitle="Revenue (orders + services)" nzPrefix="₱">
         <ng-template #nzPrefix
           ><span nz-icon nzType="rise" class="kpi-icon gold-icon"></span
         ></ng-template>
@@ -49,7 +49,8 @@
       </nz-radio-group>
     </ng-template>
     <p class="sales-summary">
-      {{ salesTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }} delivered in
+      {{ salesTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }} from delivered orders and paid
+      services in
       {{ salesPeriodView().span }}
     </p>
     <app-sales-chart [data]="sales()" [label]="'Sales per ' + salesPeriod()" />

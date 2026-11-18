@@ -29,7 +29,11 @@
       <!-- Orders placed while shipping was free (2026-10-23 to 2026-11) have no fee to show. -->
       @if (order().shippingFee) {
         <div class="od-row">
-          <span>{{ order().shippingDiscount ? 'Original Delivery Fee' : 'Shipping' }}</span
+          <span
+            >{{ order().shippingDiscount ? 'Original Delivery Fee' : 'Shipping' }}
+            @if (order().shippingEstimate; as est) {
+              (est., {{ est.courierName }} · {{ est.chargeableWeightKg }} kg)
+            }</span
           ><span>{{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>
         </div>
       }
@@ -130,6 +134,39 @@
           Courier: <strong>{{ shipment.courier }}</strong>
           @if (shipment.trackingNumber) {
             · Tracking no. <strong>{{ shipment.trackingNumber }}</strong>
+          }
+          @if (shipment.shippedOn) {
+            · Shipped {{ shipment.shippedOn }}
+          }
+        </p>
+        @if (shipment.actualFee !== undefined) {
+          <p class="od-line">
+            Actual courier fee:
+            <strong>{{ shipment.actualFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong>
+            (estimate {{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }})
+          </p>
+        }
+      }
+      @if (order().shippingAdjustment; as adj) {
+        <p class="od-note">
+          @switch (adj.status) {
+            @case ('pending') {
+              The courier charged
+              <strong>{{ adj.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong> more
+              than the shipping estimate. Nothing has been charged: our team will contact you before
+              collecting this difference.
+            }
+            @case ('collected') {
+              The shipping difference of
+              {{ adj.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }} was paid.
+            }
+            @case ('waived') {
+              The shipping difference of
+              {{ adj.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }} is covered by Goldcomm.
+            }
+          }
+          @if (adj.note) {
+            <br />Note: {{ adj.note }}
           }
         </p>
       }

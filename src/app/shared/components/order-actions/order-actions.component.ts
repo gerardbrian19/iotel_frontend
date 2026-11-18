@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, finalize } from 'rxjs';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -30,6 +30,7 @@ import { proofUnderReview } from '../../../core/payments/manual-payments';
 import { refundAccountLabel, refundsManually } from '../../../core/payments/payment-methods';
 import { AuthService } from '../../../core/services/auth.service';
 import { OrderService, orderErrorMessage } from '../../../core/services/order.service';
+import { ShippingService } from '../../../core/services/shipping.service';
 import { MobileInputDirective } from '../../directives/mobile-input.directive';
 import { normalizeMobile, requiredTrimmed } from '../../utils/validators';
 import { InvoiceStatusComponent } from '../invoice-status/invoice-status.component';
@@ -59,6 +60,7 @@ const ACCOUNT_NAME = /^[\p{L}][\p{L} .,'-]{1,59}$/u;
   selector: 'app-order-actions',
   standalone: true,
   imports: [
+    CurrencyPipe,
     DatePipe,
     FormsModule,
     ReactiveFormsModule,
@@ -85,6 +87,7 @@ export class OrderActionsComponent {
   private readonly msg = inject(NzMessageService);
   private readonly modal = inject(NzModalService);
   private readonly fb = inject(FormBuilder);
+  private readonly shipping = inject(ShippingService);
 
   readonly order = input.required<Order>();
 
@@ -116,7 +119,22 @@ export class OrderActionsComponent {
   readonly shipForm = this.fb.nonNullable.group({
     courier: ['', [requiredTrimmed, Validators.maxLength(60)]],
     trackingNumber: ['', Validators.maxLength(60)],
+    shippedOn: [''],
   });
+  /** Courier names for the ship form's suggestions. */
+  readonly courierNames = computed(() =>
+    (this.shipping.couriers().length
+      ? this.shipping.couriers()
+      : this.shipping.activeCouriers()
+    ).map((c) => c.name),
+  );
+
+  readonly adjustmentVisible = signal(false);
+  readonly adjustmentStatus = signal<'collected' | 'waived'>('collected');
+  readonly adjustmentNote = signal('');
+  readonly canSettleAdjustment = computed(
+    () => this.isStaff() && this.order().shippingAdjustment?.status === 'pending',
+  );
 
   readonly isStaff = computed(() => (this.auth.currentUser()?.role ?? 'customer') !== 'customer');
   readonly hint = computed(() => orderHint(this.order(), this.isStaff()));
@@ -184,17 +202,42 @@ export class OrderActionsComponent {
   }
 
   openShip(): void {
-    this.shipForm.reset({ courier: '', trackingNumber: '' });
+    this.shipForm.reset({
+      courier: this.order().shippingEstimate?.courierName ?? '',
+      trackingNumber: '',
+      // Today in the Philippines.
+      shippedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }),
+    });
     this.shipVisible.set(true);
   }
 
   ship(): void {
     if (this.shipForm.invalid) return;
-    const { courier, trackingNumber } = this.shipForm.getRawValue();
+    const { courier, trackingNumber, shippedOn } = this.shipForm.getRawValue();
     this.run(
-      this.orders.ship(this.order(), courier, trackingNumber),
+      this.orders.ship(this.order(), courier, trackingNumber, null, shippedOn),
       'Order marked as shipped.',
       () => this.shipVisible.set(false),
+    );
+  }
+
+  openAdjustment(): void {
+    this.adjustmentStatus.set('collected');
+    this.adjustmentNote.set('');
+    this.adjustmentVisible.set(true);
+  }
+
+  settleAdjustment(): void {
+    this.run(
+      this.orders.resolveShippingAdjustment(
+        this.order(),
+        this.adjustmentStatus(),
+        this.adjustmentNote(),
+      ),
+      this.adjustmentStatus() === 'collected'
+        ? 'Shipping difference marked as collected.'
+        : 'Shipping difference waived.',
+      () => this.adjustmentVisible.set(false),
     );
   }
 

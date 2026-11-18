@@ -1,4 +1,5 @@
 import { InvoiceInfo, OrderPayment, RefundAccount } from './payment.model';
+import { ShippingEstimate } from '../shipping/shipping-calc';
 
 /**
  * Pending    – placed; waiting for the PayMongo payment, then for staff to start on it.
@@ -48,6 +49,22 @@ export interface OrderShipment {
   courier: string;
   /** Empty when the courier gives none (e.g. our own delivery). */
   trackingNumber: string;
+  /** What the courier actually charged Goldcomm, when staff recorded it. */
+  actualFee?: number;
+  /** `YYYY-MM-DD` the parcel was handed to the courier. */
+  shippedOn?: string;
+}
+
+/**
+ * The actual courier fee was higher than the checkout estimate. Nothing is charged automatically: the customer is told,
+ * staff agree it with them, then mark it collected or waived.
+ */
+export interface ShippingAdjustment {
+  amount: number;
+  status: 'pending' | 'collected' | 'waived';
+  note?: string;
+  createdAt: string;
+  resolvedAt?: string;
 }
 
 /** Why a customer wants a paid order cancelled. Mirrored in functions/src/cancellations.ts. */
@@ -101,6 +118,9 @@ export interface Order {
   /** Taken off the shipping fee by a voucher; 0 without one. */
   shippingDiscount: number;
   voucherCode?: string;
+  /** How the shipping fee was estimated at checkout (courier, weights, the rate used); missing on older orders. */
+  shippingEstimate?: ShippingEstimate;
+  shippingAdjustment?: ShippingAdjustment;
   total: number;
   payment: OrderPayment;
   invoice?: InvoiceInfo;

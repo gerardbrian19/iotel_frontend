@@ -99,7 +99,22 @@ service cloud.firestore {
         && product.category is string
         && validStock(product.stock)
         && product.get('isActive', true) is bool
-        && (product.get('srp', null) == null || (product.srp is number && product.srp >= 0));
+        && (product.get('srp', null) == null || (product.srp is number && product.srp >= 0))
+        && validShippingMeasures(product);
+    }
+
+    // A product's shipping weight (kg) and packed size (cm): each optional, null = not entered. Mirrors MAX_WEIGHT_KG /
+    // MAX_DIMENSION_CM in src/app/core/shipping/shipping-calc.ts.
+    function validMeasure(product, key, max) {
+      return product.get(key, null) == null
+        || (product[key] is number && product[key] > 0 && product[key] <= max);
+    }
+
+    function validShippingMeasures(product) {
+      return validMeasure(product, 'weightKg', 1000)
+        && validMeasure(product, 'lengthCm', 1000)
+        && validMeasure(product, 'widthCm', 1000)
+        && validMeasure(product, 'heightCm', 1000);
     }
 
     function shortText(value, max) {
@@ -290,8 +305,10 @@ service cloud.firestore {
       allow create: if isAdmin() && validProduct(request.resource.data);
       allow update: if (isAdmin() && validProduct(request.resource.data))
         || (isStaff()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
-          && validStock(request.resource.data.stock));
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['stock', 'weightKg', 'lengthCm', 'widthCm', 'heightCm'])
+          && validStock(request.resource.data.stock)
+          && validShippingMeasures(request.resource.data));
       allow delete: if isAdmin();
     }
 
@@ -569,10 +586,16 @@ service cloud.firestore {
         || (before.status == 'Processing'
           && after.status == 'Shipped'
           && after.shippedAt == request.time
-          && after.shipment.keys().hasOnly(['courier', 'trackingNumber'])
+          && after.shipment.keys().hasOnly(['courier', 'trackingNumber', 'actualFee', 'shippedOn'])
           && shortText(after.shipment.courier, 60)
           && after.shipment.trackingNumber is string
-          && after.shipment.trackingNumber.size() <= 60)
+          && after.shipment.trackingNumber.size() <= 60
+          && (after.shipment.get('actualFee', null) == null
+            || (after.shipment.actualFee is number && after.shipment.actualFee >= 0
+              && after.shipment.actualFee <= 100000))
+          && (after.shipment.get('shippedOn', null) == null
+            || (after.shipment.shippedOn is string
+              && after.shipment.shippedOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))
         || (before.status == 'Shipped'
           && after.status == 'Out for Delivery'
           && after.outForDeliveryAt == request.time)
@@ -584,10 +607,39 @@ service cloud.firestore {
     // Staff and admins can never touch who ordered what, the items, the amounts or the payment.
     function validStaffOrderUpdate(before, after) {
       return after.diff(before).affectedKeys().hasOnly(['status', 'shipment', 'processedAt', 'shippedAt',
-          'outForDeliveryAt', 'deliveredAt', 'cancelledAt', 'cancelledBy', 'cancelReason', 'updatedAt'])
+          'outForDeliveryAt', 'deliveredAt', 'cancelledAt', 'cancelledBy', 'cancelReason', 'shippingAdjustment',
+          'updatedAt'])
         && after.updatedAt == request.time
         && after.status != before.status
-        && validStatusChange(before, after);
+        && validStatusChange(before, after)
+        && (!after.diff(before).affectedKeys().hasAny(['shippingAdjustment'])
+          || validNewShippingAdjustment(before, after));
+    }
+
+    // Recorded when the order ships for more than the checkout estimate: the difference, waiting for the customer.
+    // Nothing is collected here; staff mark it collected (after agreeing it with the customer) or waived.
+    function validNewShippingAdjustment(before, after) {
+      return before.status == 'Processing' && after.status == 'Shipped'
+        && !before.keys().hasAny(['shippingAdjustment'])
+        && after.shippingAdjustment.keys().hasOnly(['amount', 'status', 'createdAt'])
+        && after.shippingAdjustment.status == 'pending'
+        && after.shippingAdjustment.createdAt == request.time
+        && after.shippingAdjustment.amount is number
+        && after.shippingAdjustment.amount > 0
+        && after.shippingAdjustment.amount == after.shipment.actualFee - before.shippingFee;
+    }
+
+    function validResolvedShippingAdjustment(before, after) {
+      return after.diff(before).affectedKeys().hasOnly(['shippingAdjustment', 'updatedAt'])
+        && after.updatedAt == request.time
+        && before.shippingAdjustment.status == 'pending'
+        && after.shippingAdjustment.keys().hasOnly(['amount', 'status', 'createdAt', 'resolvedAt', 'note'])
+        && after.shippingAdjustment.amount == before.shippingAdjustment.amount
+        && after.shippingAdjustment.createdAt == before.shippingAdjustment.createdAt
+        && after.shippingAdjustment.status in ['collected', 'waived']
+        && after.shippingAdjustment.resolvedAt == request.time
+        && after.shippingAdjustment.get('note', '') is string
+        && after.shippingAdjustment.get('note', '').size() <= 200;
     }
 
     // A customer's order. Orders are created only by the createOrderCheckout function (which prices them from the
@@ -613,8 +665,72 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time)
         // Staff and admins.
         || (isStaffOrAdmin() && validStaffOrderUpdate(resource.data, request.resource.data))
+        || (isStaffOrAdmin() && resource.data.keys().hasAny(['shippingAdjustment'])
+          && validResolvedShippingAdjustment(resource.data, request.resource.data))
       );
 
+      allow delete: if false;
+    }
+
+    // ── Shipping ───────────────────────────────────────────────────────────────
+
+    // One zone's rate: baseFee up to includedKg, then stepFee per started stepKg. Mirrors ZoneRate in
+    // src/app/core/shipping/shipping-calc.ts.
+    function validZoneRate(rate) {
+      return rate is map
+        && rate.keys().hasOnly(['baseFee', 'includedKg', 'stepKg', 'stepFee'])
+        && rate.keys().hasAll(['baseFee', 'includedKg', 'stepKg', 'stepFee'])
+        && rate.baseFee is number && rate.baseFee >= 0 && rate.baseFee <= 100000
+        && rate.includedKg is number && rate.includedKg >= 0 && rate.includedKg <= 1000
+        && rate.stepKg is number && rate.stepKg > 0 && rate.stepKg <= 1000
+        && rate.stepFee is number && rate.stepFee >= 0 && rate.stepFee <= 100000;
+    }
+
+    function validCourier(courier) {
+      return courier.keys().hasOnly(['name', 'isActive', 'sortOrder', 'rates', 'remoteSurcharge',
+          'volumetricDivisor', 'updatedAt'])
+        && courier.keys().hasAll(['name', 'isActive', 'sortOrder', 'rates', 'remoteSurcharge',
+          'volumetricDivisor', 'updatedAt'])
+        && shortText(courier.name, 60)
+        && courier.isActive is bool
+        && courier.sortOrder is number && courier.sortOrder >= 0 && courier.sortOrder <= 999
+        && courier.rates is map
+        && courier.rates.keys().hasOnly(['metro-manila', 'luzon', 'visayas', 'mindanao'])
+        && courier.rates.keys().hasAll(['metro-manila', 'luzon', 'visayas', 'mindanao'])
+        && validZoneRate(courier.rates['metro-manila'])
+        && validZoneRate(courier.rates.luzon)
+        && validZoneRate(courier.rates.visayas)
+        && validZoneRate(courier.rates.mindanao)
+        && courier.remoteSurcharge is number && courier.remoteSurcharge >= 0 && courier.remoteSurcharge <= 100000
+        && courier.volumetricDivisor is number && courier.volumetricDivisor >= 0
+        && courier.volumetricDivisor <= 100000
+        && courier.updatedAt == request.time;
+    }
+
+    // Courier rate tables (`couriers/{id}`): everyone signed in reads them (checkout shows the fees); staff and admins
+    // edit them. Orders keep a copy of the rate they were charged, so changing a rate never alters past orders.
+    // createOrderCheckout re-prices every order from these documents.
+    match /couriers/{courierId} {
+      allow read: if signedIn();
+      allow create, update: if isStaffOrAdmin()
+        && courierId.matches('^[a-z0-9-]{1,30}$')
+        && validCourier(request.resource.data);
+      allow delete: if false;
+    }
+
+    // `shippingConfig/settings`: default weight for products without one, packaging weight, remote / special areas.
+    match /shippingConfig/{docId} {
+      allow read: if signedIn();
+      allow create, update: if isStaffOrAdmin()
+        && docId == 'settings'
+        && request.resource.data.keys().hasOnly(['defaultWeightKg', 'packagingWeightKg', 'remoteAreas', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['defaultWeightKg', 'packagingWeightKg', 'remoteAreas', 'updatedAt'])
+        && request.resource.data.defaultWeightKg is number
+        && request.resource.data.defaultWeightKg > 0 && request.resource.data.defaultWeightKg <= 1000
+        && request.resource.data.packagingWeightKg is number
+        && request.resource.data.packagingWeightKg >= 0 && request.resource.data.packagingWeightKg <= 1000
+        && request.resource.data.remoteAreas is list && request.resource.data.remoteAreas.size() <= 300
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
 

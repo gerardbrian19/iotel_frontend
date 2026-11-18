@@ -163,20 +163,102 @@
       Cancel order
     </button>
   }
+
+  @if (canSettleAdjustment()) {
+    <button nz-button nzSize="small" [disabled]="busy()" (click)="openAdjustment()">
+      Settle shipping difference
+    </button>
+  }
 </div>
 
+<!-- Staff: the courier charged more than the estimate -->
+<nz-modal
+  [nzClosable]="false"
+  [(nzVisible)]="adjustmentVisible"
+  nzTitle="Settle the shipping difference"
+  [nzFooter]="null"
+  nzWidth="440px"
+>
+  <ng-container *nzModalContent>
+    @if (order().shippingAdjustment; as adj) {
+      <p class="modal-copy">
+        The courier charged
+        <strong>{{ adj.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong> more than
+        the estimate the customer paid.
+      </p>
+    }
+    <nz-radio-group
+      [ngModel]="adjustmentStatus()"
+      (ngModelChange)="adjustmentStatus.set($event)"
+      class="adj-options"
+    >
+      <label nz-radio nzValue="collected">The customer paid it</label>
+      <label nz-radio nzValue="waived">Goldcomm covers it</label>
+    </nz-radio-group>
+    <input
+      nz-input
+      class="adj-note"
+      maxlength="200"
+      placeholder="Note, e.g. GCash reference (optional)"
+      [ngModel]="adjustmentNote()"
+      (ngModelChange)="adjustmentNote.set($event)"
+    />
+    <div class="modal-footer">
+      <button nz-button type="button" (click)="adjustmentVisible.set(false)">Close</button>
+      <button
+        nz-button
+        nzType="primary"
+        class="brand-btn"
+        [disabled]="busy()"
+        [nzLoading]="busy()"
+        (click)="settleAdjustment()"
+      >
+        Save
+      </button>
+    </div>
+  </ng-container>
+</nz-modal>
+
 <!-- Staff: ship -->
-<nz-modal [nzClosable]="false" [(nzVisible)]="shipVisible" nzTitle="Mark as shipped" [nzFooter]="null" nzWidth="440px">
+<nz-modal
+  [nzClosable]="false"
+  [(nzVisible)]="shipVisible"
+  nzTitle="Mark as shipped"
+  [nzFooter]="null"
+  nzWidth="440px"
+>
   <ng-container *nzModalContent>
     <form nz-form [formGroup]="shipForm" nzLayout="vertical" (ngSubmit)="ship()">
       <p class="modal-copy">
         Enter who is delivering the parcel. The customer sees this on their order.
+        @if (order().shippingEstimate; as est) {
+          <br />Checkout estimate:
+          <strong>{{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong>
+          ({{ est.courierName }}, {{ est.chargeableWeightKg }} kg)
+        }
       </p>
       <nz-form-item>
         <nz-form-label nzRequired>Courier</nz-form-label>
-        <nz-form-control nzErrorTip="Enter the courier, e.g. LBC, J&T Express or our own rider.">
-          <input nz-input formControlName="courier" maxlength="60" autocomplete="off" />
+        <nz-form-control nzErrorTip="Enter the courier, e.g. LBC Express or our own rider.">
+          <input
+            nz-input
+            formControlName="courier"
+            maxlength="60"
+            autocomplete="off"
+            list="oa-couriers"
+          />
+          <datalist id="oa-couriers">
+            @for (name of courierNames(); track name) {
+              <option [value]="name"></option>
+            }
+          </datalist>
         </nz-form-control>
+      </nz-form-item>
+      <nz-form-item>
+        <nz-form-label>Shipped on</nz-form-label>
+        <nz-form-control
+          ><input nz-input type="date" formControlName="shippedOn"
+        /></nz-form-control>
       </nz-form-item>
       <nz-form-item>
         <nz-form-label>Tracking number</nz-form-label>
@@ -202,7 +284,8 @@
 </nz-modal>
 
 <!-- Cancel (customer and staff) -->
-<nz-modal [nzClosable]="false"
+<nz-modal
+  [nzClosable]="false"
   [(nzVisible)]="cancelVisible"
   nzTitle="Cancel this order?"
   [nzFooter]="null"
@@ -244,7 +327,8 @@
 </nz-modal>
 
 <!-- Customer: ask to cancel a paid order -->
-<nz-modal [nzClosable]="false"
+<nz-modal
+  [nzClosable]="false"
   [(nzVisible)]="requestVisible"
   nzTitle="Request to cancel this order"
   [nzFooter]="null"
@@ -347,7 +431,8 @@
 </nz-modal>
 
 <!-- Staff: reject a cancellation request -->
-<nz-modal [nzClosable]="false"
+<nz-modal
+  [nzClosable]="false"
   [(nzVisible)]="rejectVisible"
   nzTitle="Reject the cancellation request?"
   [nzFooter]="null"
@@ -383,7 +468,8 @@
 </nz-modal>
 
 <!-- Staff: refund (and cancel) -->
-<nz-modal [nzClosable]="false"
+<nz-modal
+  [nzClosable]="false"
   [(nzVisible)]="refundVisible"
   [nzTitle]="refundCancels() ? 'Cancel and refund this order?' : 'Refund this payment?'"
   [nzFooter]="null"

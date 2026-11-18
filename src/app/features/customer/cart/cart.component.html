@@ -72,7 +72,7 @@
             <span>{{ subtotal() | currency:'PHP':'symbol-narrow':'1.0-0' }}</span>
           </div>
           <div class="summary-row">
-            <span>Shipping @if (shippingArea(); as area) { ({{ area }}) }</span>
+            <span>Est. shipping @if (shippingArea(); as area) { ({{ area }}) }</span>
             @if (shippingFee()) {
               <span>{{ shippingFee() | currency:'PHP':'symbol-narrow':'1.0-0' }}</span>
             } @else {

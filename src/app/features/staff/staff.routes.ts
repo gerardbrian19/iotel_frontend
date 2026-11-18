@@ -11,6 +11,7 @@ export const STAFF_ROUTES: Routes = [
       { path: 'orders', loadComponent: () => import('./orders/orders.component').then(m => m.StaffOrdersComponent) },
       { path: 'inventory', loadComponent: () => import('./inventory/inventory.component').then(m => m.StaffInventoryComponent) },
       { path: 'services', loadComponent: () => import('../../shared/components/services-manager/services-manager.component').then(m => m.ServicesManagerComponent) },
+      { path: 'shipping', loadComponent: () => import('../../shared/components/shipping-manager/shipping-manager.component').then(m => m.ShippingManagerComponent) },
       { path: 'payments', loadComponent: () => import('../../shared/components/payment-review-queue/payment-review-queue.component').then(m => m.PaymentReviewQueueComponent) },
       { path: 'cancellations', loadComponent: () => import('../../shared/components/cancellation-queue/cancellation-queue.component').then(m => m.CancellationQueueComponent) },
       { path: 'reviews', loadComponent: () => import('../../shared/components/reviews-manager/reviews-manager.component').then(m => m.ReviewsManagerComponent) },

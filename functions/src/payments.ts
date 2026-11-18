@@ -28,6 +28,14 @@ import { db } from './app.js';
 import { CANCEL_REQUEST_REASONS } from './cancellations.js';
 import { DELIVERY_ZONES, FREE_SHIPPING_VOUCHER, deliveryZoneOf } from './delivery.js';
 import {
+  availableCouriers,
+  estimateShipping,
+  isRemoteArea,
+  toCourierRates,
+  toMeasure,
+  toShippingSettings,
+} from './shipping-calc.js';
+import {
   CheckoutSessionAttributes,
   Kind,
   PAYMONGO_SECRET_KEY,
@@ -184,13 +192,34 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
   const lines = cartLines(req.data?.items);
   const address = shippingAddress(req.data?.address);
   const deliveryZone = deliveryZoneOf(address);
-  const { shippingFee } = DELIVERY_ZONES[deliveryZone];
   const voucher = req.data?.voucher ?? null;
   if (voucher !== null && voucher !== FREE_SHIPPING_VOUCHER) {
     throw new HttpsError('invalid-argument', 'This voucher is not valid.');
   }
-  // `shippingFee` stays the original fee, so the order can show it next to the discount.
-  const shippingDiscount = voucher ? shippingFee : 0;
+  const requestedCourier = req.data?.courierId ?? null;
+  if (requestedCourier !== null && typeof requestedCourier !== 'string') {
+    throw new HttpsError('invalid-argument', 'Unknown courier.');
+  }
+  // Shipping is priced here from the courier rates and the products' weights, never from the browser.
+  const [courierDocs, settingsDoc] = await Promise.all([
+    db.collection('couriers').get(),
+    db.doc('shippingConfig/settings').get(),
+  ]);
+  const couriers = availableCouriers(courierDocs.docs.map((d) => toCourierRates(d.id, d.data())));
+  const shippingSettings = toShippingSettings(settingsDoc.data());
+  if (!couriers.length) {
+    throw new HttpsError(
+      'failed-precondition',
+      'No courier is available right now. Please message us to arrange delivery.',
+    );
+  }
+  if (requestedCourier !== null && !couriers.some((c) => c.id === requestedCourier)) {
+    throw new HttpsError(
+      'failed-precondition',
+      'That courier is not available any more. Please choose another one.',
+    );
+  }
+  const remoteArea = isRemoteArea(address, shippingSettings.remoteAreas);
   const origin = provider === 'paymongo' ? appOrigin(req.data?.origin) : '';
   if (provider === 'manual') {
     const receivers = await db
@@ -208,59 +237,91 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
 
   const orderRef = db.collection('orders').doc();
   const counterRef = db.doc('counters/orders');
-  const { code, items, total } = await db.runTransaction(async (tx) => {
-    const [counter, ...products] = await tx.getAll(
-      counterRef,
-      ...[...lines.keys()].map((id) => db.doc(`products/${id}`)),
-    );
-    // Same checks as `cartProblems()` in the app, against the live documents.
-    const items = products.map((snap) => {
-      const qty = lines.get(snap.id)!;
-      const name = String(snap.get('name') ?? snap.id);
-      const price = snap.exists ? priceOf(snap.get('srp')) : null;
-      const stock = Math.max(0, Math.floor(Number(snap.get('stock')) || 0));
-      if (!snap.exists || snap.get('isActive') === false || price === null) {
-        throw new HttpsError('failed-precondition', `${name} is no longer available.`);
-      }
-      if (stock < qty) {
-        throw new HttpsError(
-          'failed-precondition',
-          stock ? `Only ${stock} of ${name} left in stock.` : `${name} is out of stock.`,
-        );
-      }
-      return { productId: snap.id, name, price, qty, imageUrl: String(snap.get('imageUrl') ?? '') };
-    });
-    const subtotal =
-      Math.round(items.reduce((sum, item) => sum + item.price * item.qty, 0) * 100) / 100;
-    const total = subtotal + shippingFee - shippingDiscount;
-    const number = (counter.exists ? Number(counter.get('last')) || 0 : 0) + 1;
+  const { code, items, total, shippingFee, shippingDiscount, shippingEstimate } =
+    await db.runTransaction(async (tx) => {
+      const [counter, ...products] = await tx.getAll(
+        counterRef,
+        ...[...lines.keys()].map((id) => db.doc(`products/${id}`)),
+      );
+      // Same checks as `cartProblems()` in the app, against the live documents.
+      const items = products.map((snap) => {
+        const qty = lines.get(snap.id)!;
+        const name = String(snap.get('name') ?? snap.id);
+        const price = snap.exists ? priceOf(snap.get('srp')) : null;
+        const stock = Math.max(0, Math.floor(Number(snap.get('stock')) || 0));
+        if (!snap.exists || snap.get('isActive') === false || price === null) {
+          throw new HttpsError('failed-precondition', `${name} is no longer available.`);
+        }
+        if (stock < qty) {
+          throw new HttpsError(
+            'failed-precondition',
+            stock ? `Only ${stock} of ${name} left in stock.` : `${name} is out of stock.`,
+          );
+        }
+        return {
+          productId: snap.id,
+          name,
+          price,
+          qty,
+          imageUrl: String(snap.get('imageUrl') ?? ''),
+        };
+      });
+      const weightLines = products.map((snap) => ({
+        qty: lines.get(snap.id)!,
+        weightKg: toMeasure(snap.get('weightKg')),
+        lengthCm: toMeasure(snap.get('lengthCm')),
+        widthCm: toMeasure(snap.get('widthCm')),
+        heightCm: toMeasure(snap.get('heightCm')),
+      }));
+      const estimates = couriers
+        .map((courier) =>
+          estimateShipping(weightLines, deliveryZone, remoteArea, courier, shippingSettings),
+        )
+        .sort((a, b) => a.fee - b.fee);
+      const shippingEstimate =
+        estimates.find((e) => e.courierId === requestedCourier) ?? estimates[0];
+      // `shippingFee` stays the estimate before any voucher, so the order can show it next to the discount.
+      const shippingFee = Math.round(shippingEstimate.fee * 100) / 100;
+      const shippingDiscount = voucher ? shippingFee : 0;
+      const subtotal =
+        Math.round(items.reduce((sum, item) => sum + item.price * item.qty, 0) * 100) / 100;
+      const total = subtotal + shippingFee - shippingDiscount;
+      const number = (counter.exists ? Number(counter.get('last')) || 0 : 0) + 1;
 
-    tx.set(counterRef, { last: number });
-    tx.set(orderRef, {
-      number,
-      customerId: customer.uid,
-      customerName: customer.name,
-      customerEmail: customer.email,
-      items,
-      subtotal,
-      shippingFee,
-      shippingDiscount,
-      ...(voucher ? { voucherCode: voucher } : {}),
-      total,
-      address,
-      payment:
-        provider === 'manual'
-          ? { provider: 'manual', status: 'Unpaid', amount: total, manual: { state: 'awaiting' } }
-          : { provider: 'paymongo', status: 'Unpaid', amount: total },
-      status: 'Pending',
-      deliveryZone,
-      estimatedDeliveryFrom: manilaDateKey(DELIVERY_ZONES[deliveryZone].minDays),
-      estimatedDelivery: manilaDateKey(DELIVERY_ZONES[deliveryZone].maxDays),
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+      tx.set(counterRef, { last: number });
+      tx.set(orderRef, {
+        number,
+        customerId: customer.uid,
+        customerName: customer.name,
+        customerEmail: customer.email,
+        items,
+        subtotal,
+        shippingFee,
+        shippingDiscount,
+        ...(voucher ? { voucherCode: voucher } : {}),
+        shippingEstimate,
+        total,
+        address,
+        payment:
+          provider === 'manual'
+            ? { provider: 'manual', status: 'Unpaid', amount: total, manual: { state: 'awaiting' } }
+            : { provider: 'paymongo', status: 'Unpaid', amount: total },
+        status: 'Pending',
+        deliveryZone,
+        estimatedDeliveryFrom: manilaDateKey(DELIVERY_ZONES[deliveryZone].minDays),
+        estimatedDelivery: manilaDateKey(DELIVERY_ZONES[deliveryZone].maxDays),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return {
+        code: orderCode(number),
+        items,
+        total,
+        shippingFee,
+        shippingDiscount,
+        shippingEstimate,
+      };
     });
-    return { code: orderCode(number), items, total };
-  });
 
   if (provider === 'manual') {
     logger.info('Order placed for a transfer', { orderId: orderRef.id, code, total });
@@ -279,7 +340,14 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
           quantity: item.qty,
         })),
         ...(shippingFee > shippingDiscount
-          ? [{ currency: 'PHP', amount: centavos(shippingFee), name: 'Shipping', quantity: 1 }]
+          ? [
+              {
+                currency: 'PHP',
+                amount: centavos(shippingFee),
+                name: `Shipping (${shippingEstimate.courierName}, ${shippingEstimate.chargeableWeightKg} kg)`,
+                quantity: 1,
+              },
+            ]
           : []),
       ],
       payment_method_types: PAYMENT_METHOD_TYPES,

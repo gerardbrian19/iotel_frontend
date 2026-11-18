@@ -32,7 +32,7 @@ export class SalesChartComponent {
     return this.data().map((bucket) => ({
       ...bucket,
       pct: (bucket.total / top) * 100,
-      description: `${bucket.title}: ${bucket.total.toLocaleString('en-PH')} pesos, ${bucket.orders} orders`,
+      description: `${bucket.title}: ${bucket.total.toLocaleString('en-PH')} pesos, ${bucket.orders} orders, ${bucket.bookings} services`,
     }));
   });
 

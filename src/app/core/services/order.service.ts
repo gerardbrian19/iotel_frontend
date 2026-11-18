@@ -19,6 +19,7 @@ import { FIREBASE_STORAGE, FIRESTORE, FUNCTIONS } from '../firebase/firebase';
 import { functionErrorMessage } from '../firebase/auth-errors';
 import { dataOf, isoOf } from '../firebase/timestamps';
 import { DELIVERY_ZONES } from '../orders/delivery-estimate';
+import { ShippingEstimate } from '../shipping/shipping-calc';
 import { customerCanCancel, hasOpenCancelRequest, isPaymentSettled } from '../orders/order-view';
 import { toInvoice, toPayment, toRefundAccount } from '../payments/payment-methods';
 import { uploadRefundProof } from '../payments/refund-proof';
@@ -33,6 +34,7 @@ import {
   PaymentProvider,
   RefundAccount,
   ShippingAddress,
+  ShippingAdjustment,
 } from '../models';
 import { AuthService } from './auth.service';
 import { cartProblems } from './cart.service';
@@ -56,6 +58,27 @@ export interface PlaceOrder {
   provider: Extract<PaymentProvider, 'paymongo' | 'manual'>;
   /** A voucher the customer applied; the backend checks it and works out the discount. */
   voucher: string | null;
+  /** The courier picked at checkout; the backend prices the shipping again from its rates. */
+  courierId: string | null;
+}
+
+/** The checkout estimate stored on the order by createOrderCheckout; trusted as written (functions only). */
+function toShippingEstimate(value: unknown): ShippingEstimate | undefined {
+  return value && typeof value === 'object' && 'courierName' in value
+    ? (value as ShippingEstimate)
+    : undefined;
+}
+
+function toShippingAdjustment(value: unknown): ShippingAdjustment | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const data = value as DocumentData;
+  return {
+    amount: Number(data['amount']) || 0,
+    status: ['collected', 'waived'].includes(data['status']) ? data['status'] : 'pending',
+    note: data['note'] ? String(data['note']) : undefined,
+    createdAt: isoOf(data['createdAt']),
+    resolvedAt: data['resolvedAt'] ? isoOf(data['resolvedAt']) : undefined,
+  };
 }
 
 /** The new order and, for PayMongo, the checkout page to send the customer to (null for a transfer). */
@@ -124,8 +147,13 @@ function toOrder(snap: QueryDocumentSnapshot<DocumentData>): Order {
       ? {
           courier: String(shipment['courier'] ?? ''),
           trackingNumber: String(shipment['trackingNumber'] ?? ''),
+          actualFee:
+            typeof shipment['actualFee'] === 'number' ? Number(shipment['actualFee']) : undefined,
+          shippedOn: shipment['shippedOn'] ? String(shipment['shippedOn']) : undefined,
         }
       : undefined,
+    shippingEstimate: toShippingEstimate(data['shippingEstimate']),
+    shippingAdjustment: toShippingAdjustment(data['shippingAdjustment']),
     estimatedDelivery: data['estimatedDelivery'] ? String(data['estimatedDelivery']) : undefined,
     estimatedDeliveryFrom: data['estimatedDeliveryFrom']
       ? String(data['estimatedDeliveryFrom'])
@@ -267,6 +295,7 @@ export class OrderService {
         address: { fullName, addressLine, city, province, zip, mobile },
         provider: input.provider,
         voucher: input.voucher,
+        courierId: input.courierId,
         origin: window.location.origin,
       });
       return res.data;
@@ -413,7 +442,18 @@ export class OrderService {
   }
 
   /** Staff: the parcel was handed to the courier. */
-  ship(order: Order, courier: string, trackingNumber: string): Observable<void> {
+  /**
+   * Staff: hands the parcel to the courier. `actualFee` (what the courier charged) and `shippedOn` are optional; when
+   * the fee is higher than the checkout estimate, the difference is recorded for the customer to see (and emailed by
+   * the onShippingAdjustment function). Nothing is charged.
+   */
+  ship(
+    order: Order,
+    courier: string,
+    trackingNumber: string,
+    actualFee: number | null = null,
+    shippedOn = '',
+  ): Observable<void> {
     return defer(async () => {
       this.requireStaff();
       if (this.current(order).status !== 'Processing')
@@ -425,10 +465,55 @@ export class OrderService {
       if (!carrier) throw new Error('Enter the courier that will deliver the parcel.');
       if (carrier.length > 60 || tracking.length > 60)
         throw new Error('The courier and tracking number are too long.');
+      if (
+        actualFee !== null &&
+        (!Number.isFinite(actualFee) || actualFee < 0 || actualFee > 100000)
+      )
+        throw new Error('Enter the actual shipping fee in pesos (0 to 100,000).');
+      if (shippedOn && !/^\d{4}-\d{2}-\d{2}$/.test(shippedOn))
+        throw new Error('Enter the date the parcel was handed to the courier.');
+      const fee = actualFee === null ? null : Math.round(actualFee * 100) / 100;
+      const difference = fee === null ? 0 : fee - this.current(order).shippingFee;
       await updateDoc(doc(this.db, ORDERS, order.id), {
         status: 'Shipped',
-        shipment: { courier: carrier, trackingNumber: tracking },
+        shipment: {
+          courier: carrier,
+          trackingNumber: tracking,
+          ...(fee === null ? {} : { actualFee: fee }),
+          ...(shippedOn ? { shippedOn } : {}),
+        },
+        ...(difference > 0
+          ? {
+              shippingAdjustment: {
+                amount: difference,
+                status: 'pending',
+                createdAt: serverTimestamp(),
+              },
+            }
+          : {}),
         shippedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  }
+
+  /** Staff: the extra shipping cost was paid by the customer (`collected`) or Goldcomm covers it (`waived`). */
+  resolveShippingAdjustment(
+    order: Order,
+    status: 'collected' | 'waived',
+    note: string,
+  ): Observable<void> {
+    return defer(async () => {
+      this.requireStaff();
+      const adjustment = this.current(order).shippingAdjustment;
+      if (adjustment?.status !== 'pending')
+        throw new Error('There is no shipping difference to settle.');
+      const text = note.trim();
+      if (text.length > 200) throw new Error('Keep the note under 200 characters.');
+      await updateDoc(doc(this.db, ORDERS, order.id), {
+        'shippingAdjustment.status': status,
+        'shippingAdjustment.resolvedAt': serverTimestamp(),
+        ...(text ? { 'shippingAdjustment.note': text } : {}),
         updatedAt: serverTimestamp(),
       });
     });

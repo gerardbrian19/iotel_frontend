@@ -59,6 +59,8 @@ interface InvoiceData {
   lines: InvoiceLine[];
   subtotal: number;
   shippingFee: number;
+  /** "Shipping", or "Shipping (LBC Express)" when the order has a courier estimate. */
+  shippingLabel: string;
   shippingDiscount: number;
   total: number;
   method: string;
@@ -138,6 +140,9 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
       }),
       subtotal: Number(doc['subtotal']) || 0,
       shippingFee: Number(doc['shippingFee']) || 0,
+      shippingLabel: doc['shippingEstimate']?.['courierName']
+        ? `Shipping (${String(doc['shippingEstimate']['courierName'])})`
+        : 'Shipping',
       shippingDiscount: Number(doc['shippingDiscount']) || 0,
       total: Number(doc['total']) || 0,
     };
@@ -151,6 +156,7 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
     lines: [{ description: service, qty: 1, unitPrice: amount, amount }],
     subtotal: amount,
     shippingFee: 0,
+    shippingLabel: 'Shipping',
     shippingDiscount: 0,
     total: amount,
   };
@@ -183,7 +189,7 @@ function invoiceEmail(data: InvoiceData): { subject: string; text: string; html:
     data.shippingFee
       ? [
           ['Subtotal', peso(data.subtotal)],
-          ['Shipping', peso(data.shippingFee)],
+          [data.shippingLabel, peso(data.shippingFee)],
           ...(data.shippingDiscount
             ? [['Free Shipping Discount', `-${peso(data.shippingDiscount)}`]]
             : []),
@@ -207,7 +213,7 @@ function invoiceEmail(data: InvoiceData): { subject: string; text: string; html:
             `${line.description}${line.qty > 1 ? ` × ${line.qty}` : ''}: ${peso(line.amount)}`,
         )
         .join('\n') +
-      (data.shippingFee ? `\nShipping: ${peso(data.shippingFee)}` : '') +
+      (data.shippingFee ? `\n${data.shippingLabel}: ${peso(data.shippingFee)}` : '') +
       (data.shippingDiscount ? `\nFree Shipping Discount: -${peso(data.shippingDiscount)}` : '') +
       `\nTotal paid: ${peso(data.total)}\n${paid ? `${paid}\n` : ''}\n` +
       `The invoice is attached as a PDF.\n\nIOTEL by Goldcomm`,
@@ -333,7 +339,7 @@ function invoicePdf(data: InvoiceData): Promise<Buffer> {
     };
     if (data.shippingFee) {
       total('Subtotal', php(data.subtotal));
-      total('Shipping', php(data.shippingFee));
+      total(data.shippingLabel, php(data.shippingFee));
       if (data.shippingDiscount) total('Free Shipping Discount', `-${php(data.shippingDiscount)}`);
     }
     total('Total paid', php(data.total), true);

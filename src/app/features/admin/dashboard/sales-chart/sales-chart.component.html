@@ -36,7 +36,7 @@
     </div>
 
     @if (isEmpty()) {
-      <p class="empty">No delivered orders in this period yet.</p>
+      <p class="empty">No delivered orders or paid services in this period yet.</p>
     }
 
     @if (tooltip(); as tip) {
@@ -49,7 +49,12 @@
         aria-hidden="true"
       >
         <strong>{{ tip.total | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</strong>
-        <span>{{ tip.title }} · {{ tip.orders }} {{ tip.orders === 1 ? 'order' : 'orders' }}</span>
+        <span
+          >{{ tip.title }} · {{ tip.orders }} {{ tip.orders === 1 ? 'order' : 'orders' }}
+          @if (tip.bookings) {
+            · {{ tip.bookings }} {{ tip.bookings === 1 ? 'service' : 'services' }}
+          }
+        </span>
       </div>
     }
   </div>

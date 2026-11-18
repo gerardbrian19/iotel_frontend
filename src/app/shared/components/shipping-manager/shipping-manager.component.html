@@ -1,0 +1,295 @@
+<div class="page-wrap">
+  <h1 class="page-title">Shipping</h1>
+  <p class="page-sub">
+    Checkout estimates each order's shipping from its weight, the courier and the delivery area.
+    These are your own rate tables: Goldcomm books the courier by hand, so customers see the fee as
+    an estimate.
+  </p>
+
+  <nz-tabs>
+    <!-- Couriers -->
+    <nz-tab nzTitle="Couriers & rates">
+      @if (usingSamples()) {
+        <nz-alert
+          nzType="warning"
+          nzShowIcon
+          class="block-gap"
+          nzMessage="Checkout is using built-in sample rates"
+          [nzDescription]="sampleTpl"
+        />
+        <ng-template #sampleTpl>
+          ₱40 up to 1 kg, then +₱20 per started kg, for every courier and area. These are not LBC,
+          Flash Express or GoGo Xpress prices. Save them to start editing them.
+          <div class="block-gap-top">
+            <button nz-button nzType="primary" [nzLoading]="busy()" (click)="saveSamples()">
+              Save sample rates to edit them
+            </button>
+          </div>
+        </ng-template>
+      }
+
+      @for (c of drafts(); track c.id) {
+        <section class="courier-card">
+          <div class="courier-head">
+            <input
+              nz-input
+              class="courier-name"
+              maxlength="60"
+              [disabled]="usingSamples()"
+              [(ngModel)]="c.name"
+              aria-label="Courier name"
+            />
+            <label class="courier-switch">
+              <nz-switch [disabled]="usingSamples()" [(ngModel)]="c.isActive" />
+              {{ c.isActive ? 'Available' : 'Off' }}
+            </label>
+          </div>
+
+          <nz-table
+            [nzData]="zones"
+            [nzShowPagination]="false"
+            [nzFrontPagination]="false"
+            nzSize="small"
+          >
+            <thead>
+              <tr>
+                <th>Delivery zone</th>
+                @for (f of rateFields; track f.key) {
+                  <th>{{ f.label }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (zone of zones; track zone) {
+                <tr>
+                  <td>{{ zoneLabel(zone) }}</td>
+                  @for (f of rateFields; track f.key) {
+                    <td>
+                      <nz-input-number
+                        class="num"
+                        [nzMin]="0"
+                        [nzStep]="f.step"
+                        [nzPrecision]="2"
+                        [nzDisabled]="usingSamples()"
+                        [(ngModel)]="c.rates[zone][f.key]"
+                      />
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </nz-table>
+
+          <div class="courier-extra">
+            <label>
+              Remote-area surcharge (₱)
+              <nz-input-number
+                class="num"
+                [nzMin]="0"
+                [nzDisabled]="usingSamples()"
+                [(ngModel)]="c.remoteSurcharge"
+              />
+            </label>
+            <label>
+              Volumetric divisor
+              <nz-input-number
+                class="num"
+                [nzMin]="0"
+                [nzDisabled]="usingSamples()"
+                [(ngModel)]="c.volumetricDivisor"
+              />
+              <span class="hint">0 = actual weight only; e.g. 3500 = L×W×H cm ÷ 3500</span>
+            </label>
+            @if (!usingSamples()) {
+              <button nz-button nzType="primary" [disabled]="busy()" (click)="saveCourier(c)">
+                Save {{ c.name }}
+              </button>
+            }
+          </div>
+        </section>
+      }
+    </nz-tab>
+
+    <!-- Product weights -->
+    <nz-tab
+      [nzTitle]="'Product weights' + (missingCount() ? ' (' + missingCount() + ' missing)' : '')"
+    >
+      <p class="hint block-gap">
+        Weight of one unit, packed. Products without one are estimated at
+        {{ settingsDraft().defaultWeightKg }} kg each. Sizes are only needed for couriers that
+        charge volumetric weight.
+      </p>
+      <div class="filters">
+        <input
+          nz-input
+          class="search"
+          placeholder="Search products…"
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event)"
+        />
+        <nz-select [ngModel]="weightFilter()" (ngModelChange)="weightFilter.set($event)">
+          <nz-option nzValue="missing" nzLabel="Missing weight" />
+          <nz-option nzValue="set" nzLabel="Weight entered" />
+          <nz-option nzValue="all" nzLabel="All products" />
+        </nz-select>
+      </div>
+      <nz-table [nzData]="productRows()" [nzPageSize]="20" nzSize="small" #weights>
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Weight (kg)</th>
+            <th>L × W × H (cm)</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of weights.data; track p.id) {
+            <tr>
+              <td>
+                <strong>{{ p.name }}</strong>
+                <div class="hint">{{ p.category }}</div>
+              </td>
+              <td>
+                <nz-input-number
+                  class="num"
+                  [nzMin]="0"
+                  [nzStep]="0.1"
+                  [nzPrecision]="3"
+                  [ngModel]="measures(p).weightKg"
+                  (ngModelChange)="setMeasure(p, 'weightKg', $event)"
+                />
+              </td>
+              <td class="dims">
+                <nz-input-number
+                  class="dim"
+                  [nzMin]="0"
+                  [ngModel]="measures(p).lengthCm"
+                  (ngModelChange)="setMeasure(p, 'lengthCm', $event)"
+                />
+                <nz-input-number
+                  class="dim"
+                  [nzMin]="0"
+                  [ngModel]="measures(p).widthCm"
+                  (ngModelChange)="setMeasure(p, 'widthCm', $event)"
+                />
+                <nz-input-number
+                  class="dim"
+                  [nzMin]="0"
+                  [ngModel]="measures(p).heightCm"
+                  (ngModelChange)="setMeasure(p, 'heightCm', $event)"
+                />
+              </td>
+              <td>
+                <button
+                  nz-button
+                  nzSize="small"
+                  nzType="primary"
+                  [disabled]="!isEdited(p) || busy()"
+                  (click)="saveMeasures(p)"
+                >
+                  Save
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </nz-table>
+    </nz-tab>
+
+    <!-- Settings -->
+    <nz-tab nzTitle="Settings">
+      <div class="settings">
+        <label>
+          Default weight per unit (kg)
+          <nz-input-number
+            class="num"
+            [nzMin]="0.001"
+            [nzStep]="0.05"
+            [nzPrecision]="3"
+            [(ngModel)]="settingsDraft().defaultWeightKg"
+          />
+          <span class="hint">Used for products whose weight hasn't been entered yet.</span>
+        </label>
+        <label>
+          Packaging weight per order (kg)
+          <nz-input-number
+            class="num"
+            [nzMin]="0"
+            [nzStep]="0.05"
+            [nzPrecision]="3"
+            [(ngModel)]="settingsDraft().packagingWeightKg"
+          />
+          <span class="hint">Added once to every order for the box and padding.</span>
+        </label>
+        <label>
+          Remote / special delivery areas
+          <nz-select
+            nzMode="tags"
+            nzPlaceHolder="Type a province or city and press Enter"
+            [(ngModel)]="settingsDraft().remoteAreas"
+          />
+          <span class="hint"
+            >Province or city/municipality names as in the address form (e.g. Batanes). Each
+            courier's remote-area surcharge is added for these.</span
+          >
+        </label>
+        <div>
+          <button nz-button nzType="primary" [disabled]="busy()" (click)="saveSettings()">
+            Save settings
+          </button>
+        </div>
+      </div>
+    </nz-tab>
+
+    <!-- Estimator -->
+    <nz-tab nzTitle="Estimate a fee">
+      <div class="filters">
+        <label>
+          Weight (kg)
+          <nz-input-number
+            class="num"
+            [nzMin]="0.001"
+            [nzStep]="0.5"
+            [nzPrecision]="3"
+            [ngModel]="estWeight()"
+            (ngModelChange)="estWeight.set($event)"
+          />
+        </label>
+        <label>
+          Zone
+          <nz-select [ngModel]="estZone()" (ngModelChange)="estZone.set($event)">
+            @for (zone of zones; track zone) {
+              <nz-option [nzValue]="zone" [nzLabel]="zoneLabel(zone)" />
+            }
+          </nz-select>
+        </label>
+        <label nz-checkbox [ngModel]="estRemote()" (ngModelChange)="estRemote.set($event)"
+          >Remote area</label
+        >
+      </div>
+      <nz-table [nzData]="estimates()" [nzShowPagination]="false" nzSize="small">
+        <thead>
+          <tr>
+            <th>Courier</th>
+            <th>Chargeable weight</th>
+            <th>Estimated fee</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of estimates(); track e.courierId) {
+            <tr>
+              <td>{{ e.courierName }}</td>
+              <td>{{ e.chargeableWeightKg }} kg</td>
+              <td>
+                <strong>{{ e.fee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </nz-table>
+      <p class="hint block-gap-top">
+        Includes the packaging weight. Only couriers that are switched on are listed.
+      </p>
+    </nz-tab>
+  </nz-tabs>
+</div>

@@ -15,7 +15,12 @@ import { ProductService } from '../../../core/services/product.service';
 import { OrderService } from '../../../core/services/order.service';
 import { BookingService } from '../../../core/services/booking.service';
 import { ActivityService } from '../../../core/services/activity.service';
-import { SALES_PERIODS, SalesPeriod, salesSeries } from '../../../core/orders/sales-view';
+import {
+  SALES_PERIODS,
+  SalesPeriod,
+  bookingRevenue,
+  salesSeries,
+} from '../../../core/orders/sales-view';
 import { paymentSummary } from '../../../core/payments/payment-summary';
 import { bookingSummary } from '../../../core/booking/booking-summary';
 import { activityCategoryView } from '../activity/activity-view';
@@ -61,17 +66,22 @@ export class DashboardComponent {
 
   readonly totalProducts = computed(() => this.products().length);
   readonly totalOrders = computed(() => this.orders().length);
-  readonly revenue = computed(() =>
-    this.orders()
-      .filter((o) => o.status === 'Delivered')
-      .reduce((s, o) => s + o.total, 0),
+  /** Delivered orders plus paid service bookings (online, transfer or on site). */
+  readonly revenue = computed(
+    () =>
+      this.orders()
+        .filter((o) => o.status === 'Delivered')
+        .reduce((s, o) => s + o.total, 0) +
+      this.bookingService.bookings().reduce((s, b) => s + bookingRevenue(b), 0),
   );
   readonly salesPeriods = SALES_PERIODS;
   readonly salesPeriod = signal<SalesPeriod>('month');
   readonly salesPeriodView = computed(
     () => SALES_PERIODS.find((p) => p.value === this.salesPeriod()) ?? SALES_PERIODS[2],
   );
-  readonly sales = computed(() => salesSeries(this.orders(), this.salesPeriod()));
+  readonly sales = computed(() =>
+    salesSeries(this.orders(), this.bookingService.bookings(), this.salesPeriod()),
+  );
   readonly salesTotal = computed(() => this.sales().reduce((s, m) => s + m.total, 0));
 
   readonly payments = computed(() => paymentSummary(this.orders(), this.bookingService.bookings()));

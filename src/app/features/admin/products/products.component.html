@@ -103,7 +103,8 @@
   </nz-table>
 </div>
 
-<nz-modal [nzClosable]="false"
+<nz-modal
+  [nzClosable]="false"
   [(nzVisible)]="modalVisible"
   [nzTitle]="editingId() ? 'Edit Product' : 'Add Product'"
   [nzFooter]="null"
@@ -174,6 +175,33 @@
           <nz-form-label>Active</nz-form-label>
           <nz-form-control><nz-switch formControlName="isActive" /></nz-form-control>
         </nz-form-item>
+      </div>
+      <div class="form-row shipping-row">
+        <nz-form-item>
+          <nz-form-label>Weight (kg)</nz-form-label>
+          <nz-form-control
+            nzErrorTip="Up to 1,000 kg."
+            nzExtra="One unit, packed. Empty = default weight."
+            ><nz-input-number
+              formControlName="weightKg"
+              [nzMin]="0"
+              [nzStep]="0.1"
+              [nzPrecision]="3"
+              style="width: 100%"
+          /></nz-form-control>
+        </nz-form-item>
+        @for (dim of dimensions; track dim.key) {
+          <nz-form-item>
+            <nz-form-label>{{ dim.label }} (cm)</nz-form-label>
+            <nz-form-control nzErrorTip="Up to 1,000 cm."
+              ><nz-input-number
+                [formControlName]="dim.key"
+                [nzMin]="0"
+                [nzPrecision]="1"
+                style="width: 100%"
+            /></nz-form-control>
+          </nz-form-item>
+        }
       </div>
       <nz-form-item>
         <nz-form-label nzRequired>Description</nz-form-label>

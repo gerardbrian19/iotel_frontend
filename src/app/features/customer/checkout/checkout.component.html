@@ -184,10 +184,7 @@
               <span>{{ subtotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
             </div>
             <div class="summary-row">
-              <span
-                >{{ shippingDiscount() ? 'Original Delivery Fee' : 'Shipping' }}
-                @if (shippingArea(); as area) { ({{ area }}) }</span
-              >
+              <span>{{ shippingDiscount() ? 'Original Delivery Fee' : 'Shipping Fee' }}</span>
               @if (shippingFee()) {
                 <span>{{ shippingFee() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
               } @else {
@@ -197,9 +194,7 @@
             @if (shippingDiscount()) {
               <div class="summary-row">
                 <span>Free Shipping Discount</span>
-                <span
-                  >-{{ shippingDiscount() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span
-                >
+                <span>-{{ shippingDiscount() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
               </div>
               <div class="summary-row">
                 <span>Final Delivery Fee</span>
@@ -241,6 +236,8 @@
                   >
                 } @else if (problems().length) {
                   Update your cart to continue.
+                } @else if (!shippingEstimate()) {
+                  No courier is available right now. Please message us to arrange delivery.
                 }
               </p>
             } @else if (!placing()) {

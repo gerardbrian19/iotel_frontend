@@ -1,8 +1,10 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CartItem, Product } from '../models';
 import { DELIVERY_ZONES, deliveryZoneOf } from '../orders/delivery-estimate';
+import { ShippingEstimate, estimateShipping, isRemoteArea } from '../shipping/shipping-calc';
 import { AddressService } from './address.service';
 import { ProductService } from './product.service';
+import { ShippingService } from './shipping.service';
 
 /**
  * unavailable – inactive, deleted, without a price, or out of stock.
@@ -58,8 +60,47 @@ export function cartProblems(
 export class CartService {
   private readonly products = inject(ProductService);
   private readonly addresses = inject(AddressService);
+  private readonly shipping = inject(ShippingService);
 
   readonly items = signal<CartItem[]>([]);
+  /** The courier the customer picked at checkout; null = the cheapest. */
+  readonly courierId = signal<string | null>(null);
+
+  /**
+   * What each available courier would charge for this cart to the default address (by weight, zone and remote-area
+   * surcharge), cheapest first. Null while there is no address or nothing in the cart. createOrderCheckout prices the
+   * order again from the same rates.
+   */
+  readonly shippingOptions = computed((): ShippingEstimate[] | null => {
+    const address = this.addresses.defaultAddress();
+    const items = this.items();
+    if (!address || !items.length) return null;
+    const catalog = this.products.byId();
+    const lines = items.map((item) => {
+      const product = catalog.get(item.productId);
+      return {
+        qty: item.qty,
+        weightKg: product?.weightKg ?? null,
+        lengthCm: product?.lengthCm ?? null,
+        widthCm: product?.widthCm ?? null,
+        heightCm: product?.heightCm ?? null,
+      };
+    });
+    const settings = this.shipping.settings();
+    const zone = deliveryZoneOf(address);
+    const remote = isRemoteArea(address, settings.remoteAreas);
+    return this.shipping
+      .activeCouriers()
+      .map((courier) => estimateShipping(lines, zone, remote, courier, settings))
+      .sort((a, b) => a.fee - b.fee);
+  });
+
+  /** The chosen courier's estimate, or the cheapest when none is chosen (or the chosen one isn't available). */
+  readonly shippingEstimate = computed((): ShippingEstimate | null => {
+    const options = this.shippingOptions();
+    if (!options?.length) return null;
+    return options.find((o) => o.courierId === this.courierId()) ?? options[0];
+  });
 
   /** Lines that can't be bought as they are right now. Empty until the catalog has loaded. */
   readonly problems = computed(() =>
@@ -111,10 +152,9 @@ export class CartService {
     return address ? DELIVERY_ZONES[deliveryZoneOf(address)].short : null;
   }
 
-  /** Per order, by the default address's zone; 0 while there is no address. `createOrderCheckout` charges the same. */
+  /** The estimated fee of the selected courier; 0 while there is no address (or no courier is available). */
   get shippingFee(): number {
-    const address = this.addresses.defaultAddress();
-    return this.items().length && address ? DELIVERY_ZONES[deliveryZoneOf(address)].shippingFee : 0;
+    return this.shippingEstimate()?.fee ?? 0;
   }
 
   get total(): number {

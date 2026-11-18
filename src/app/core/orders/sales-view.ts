@@ -1,4 +1,4 @@
-import { Order } from '../models';
+import { Booking, Order } from '../models';
 
 /** How the sales chart groups orders. */
 export type SalesPeriod = 'day' | 'week' | 'month' | 'year';
@@ -20,9 +20,11 @@ export interface SalesBucket {
   label: string;
   /** Long name for tooltips, e.g. `September 2026` or `Week of Oct 13 – 19, 2026`. */
   title: string;
-  /** Sum of `total` over the delivered orders in the bucket, in PHP. */
+  /** Delivered orders' `total` plus paid service bookings' amount in the bucket, in PHP. */
   total: number;
   orders: number;
+  /** Service bookings paid in the bucket (online, by transfer or on site). */
+  bookings: number;
   /** Whether the axis shows this bucket's label on wide / narrow screens. */
   tick: boolean;
   mobileTick: boolean;
@@ -108,8 +110,20 @@ function names(period: SalesPeriod, start: Date): { label: string; title: string
  * revenue figure: delivered orders only, counted when they were delivered (their creation time if the delivery time
  * is missing).
  */
+/**
+ * A paid service booking's revenue, or 0. Counted when paid, whatever the method (PayMongo, bank / GCash transfer,
+ * on site); refunded or cancelled bookings don't count.
+ */
+export function bookingRevenue(booking: Booking): number {
+  return booking.payment?.status === 'Paid' && booking.status !== 'Cancelled'
+    ? booking.payment.amount || 0
+    : 0;
+}
+
+/** Sales per period: delivered orders (on their delivery date) plus paid service bookings (on their payment date). */
 export function salesSeries(
   orders: readonly Order[],
+  bookings: readonly Booking[],
   period: SalesPeriod,
   now = new Date(),
 ): SalesBucket[] {
@@ -126,6 +140,7 @@ export function salesSeries(
       ...names(period, start),
       total: 0,
       orders: 0,
+      bookings: 0,
       tick: back % every === 0,
       mobileTick: back % everyMobile === 0,
     };
@@ -138,6 +153,16 @@ export function salesSeries(
     if (!entry) continue;
     entry.total += order.total;
     entry.orders++;
+  }
+  for (const booking of bookings) {
+    const amount = bookingRevenue(booking);
+    if (!amount) continue;
+    const entry = byKey.get(
+      keyOf(period, new Date(booking.payment?.paidAt || booking.createdAt || now)),
+    );
+    if (!entry) continue;
+    entry.total += amount;
+    entry.bookings++;
   }
   return series;
 }

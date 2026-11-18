@@ -84,6 +84,7 @@ import {
   AuditOutline,
   CloseCircleOutline,
   TagOutline,
+  CarOutline,
 } from '@ant-design/icons-angular/icons';
 
 registerLocaleData(en);
@@ -168,6 +169,7 @@ export const appConfig: ApplicationConfig = {
       AuditOutline,
       CloseCircleOutline,
       TagOutline,
+      CarOutline,
     ]),
   ],
 };
