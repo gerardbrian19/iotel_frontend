@@ -7,7 +7,6 @@ import {
   welcomeReply,
 } from '../assistant/assistant-engine';
 import { AddressService } from './address.service';
-import { ShippingService } from './shipping.service';
 import { AuthService } from './auth.service';
 import { BookingService } from './booking.service';
 import { CartService } from './cart.service';
@@ -29,7 +28,6 @@ export class AssistantService {
   private readonly cart = inject(CartService);
   private readonly favorites = inject(FavoritesService);
   private readonly addresses = inject(AddressService);
-  private readonly shipping = inject(ShippingService);
 
   /** What the welcome screen offers: topics with the questions the assistant answers well. */
   readonly topics: readonly AssistantTopic[] = ASSISTANT_TOPICS;
@@ -58,7 +56,6 @@ export class AssistantService {
         shippingFee: this.cart.shippingFee,
         total: this.cart.total,
       },
-      courierNames: this.shipping.activeCouriers().map((c) => c.name),
       deliveryAddress: this.addresses.defaultAddress(),
       favoritesCount: this.favorites.count(),
       now: new Date(),

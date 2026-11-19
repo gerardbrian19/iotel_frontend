@@ -1,5 +1,5 @@
 import { InvoiceInfo, OrderPayment, RefundAccount } from './payment.model';
-import { ShippingEstimate } from '../shipping/shipping-calc';
+import { ShippingQuote } from '../shipping/shipping-calc';
 
 /**
  * Pending    – placed; waiting for the PayMongo payment, then for staff to start on it.
@@ -118,8 +118,8 @@ export interface Order {
   /** Taken off the shipping fee by a voucher; 0 without one. */
   shippingDiscount: number;
   voucherCode?: string;
-  /** How the shipping fee was estimated at checkout (courier, weights, the rate used); missing on older orders. */
-  shippingEstimate?: ShippingEstimate;
+  /** How the shipping fee was worked out (item count and the rate used); missing on older orders. */
+  shippingQuote?: ShippingQuote;
   shippingAdjustment?: ShippingAdjustment;
   total: number;
   payment: OrderPayment;

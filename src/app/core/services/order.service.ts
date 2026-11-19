@@ -19,7 +19,7 @@ import { FIREBASE_STORAGE, FIRESTORE, FUNCTIONS } from '../firebase/firebase';
 import { functionErrorMessage } from '../firebase/auth-errors';
 import { dataOf, isoOf } from '../firebase/timestamps';
 import { DELIVERY_ZONES } from '../orders/delivery-estimate';
-import { ShippingEstimate } from '../shipping/shipping-calc';
+import { ShippingQuote } from '../shipping/shipping-calc';
 import { customerCanCancel, hasOpenCancelRequest, isPaymentSettled } from '../orders/order-view';
 import { toInvoice, toPayment, toRefundAccount } from '../payments/payment-methods';
 import { uploadRefundProof } from '../payments/refund-proof';
@@ -58,14 +58,12 @@ export interface PlaceOrder {
   provider: Extract<PaymentProvider, 'paymongo' | 'manual'>;
   /** A voucher the customer applied; the backend checks it and works out the discount. */
   voucher: string | null;
-  /** The courier picked at checkout; the backend prices the shipping again from its rates. */
-  courierId: string | null;
 }
 
-/** The checkout estimate stored on the order by createOrderCheckout; trusted as written (functions only). */
-function toShippingEstimate(value: unknown): ShippingEstimate | undefined {
-  return value && typeof value === 'object' && 'courierName' in value
-    ? (value as ShippingEstimate)
+/** The shipping rate stored on the order by createOrderCheckout; trusted as written (functions only). */
+function toShippingQuote(value: unknown): ShippingQuote | undefined {
+  return value && typeof value === 'object' && 'itemCount' in value
+    ? (value as ShippingQuote)
     : undefined;
 }
 
@@ -152,7 +150,7 @@ function toOrder(snap: QueryDocumentSnapshot<DocumentData>): Order {
           shippedOn: shipment['shippedOn'] ? String(shipment['shippedOn']) : undefined,
         }
       : undefined,
-    shippingEstimate: toShippingEstimate(data['shippingEstimate']),
+    shippingQuote: toShippingQuote(data['shippingQuote']),
     shippingAdjustment: toShippingAdjustment(data['shippingAdjustment']),
     estimatedDelivery: data['estimatedDelivery'] ? String(data['estimatedDelivery']) : undefined,
     estimatedDeliveryFrom: data['estimatedDeliveryFrom']
@@ -295,7 +293,6 @@ export class OrderService {
         address: { fullName, addressLine, city, province, zip, mobile },
         provider: input.provider,
         voucher: input.voucher,
-        courierId: input.courierId,
         origin: window.location.origin,
       });
       return res.data;

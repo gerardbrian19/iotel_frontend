@@ -231,27 +231,11 @@
     <form nz-form [formGroup]="shipForm" nzLayout="vertical" (ngSubmit)="ship()">
       <p class="modal-copy">
         Enter who is delivering the parcel. The customer sees this on their order.
-        @if (order().shippingEstimate; as est) {
-          <br />Checkout estimate:
-          <strong>{{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</strong>
-          ({{ est.courierName }}, {{ est.chargeableWeightKg }} kg)
-        }
       </p>
       <nz-form-item>
         <nz-form-label nzRequired>Courier</nz-form-label>
         <nz-form-control nzErrorTip="Enter the courier, e.g. LBC Express or our own rider.">
-          <input
-            nz-input
-            formControlName="courier"
-            maxlength="60"
-            autocomplete="off"
-            list="oa-couriers"
-          />
-          <datalist id="oa-couriers">
-            @for (name of courierNames(); track name) {
-              <option [value]="name"></option>
-            }
-          </datalist>
+          <input nz-input formControlName="courier" maxlength="60" autocomplete="off" />
         </nz-form-control>
       </nz-form-item>
       <nz-form-item>

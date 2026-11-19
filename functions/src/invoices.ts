@@ -59,7 +59,7 @@ interface InvoiceData {
   lines: InvoiceLine[];
   subtotal: number;
   shippingFee: number;
-  /** "Shipping", or "Shipping (LBC Express)" when the order has a courier estimate. */
+  /** "Shipping", or "Shipping (6 items)" for orders priced by item count. */
   shippingLabel: string;
   shippingDiscount: number;
   total: number;
@@ -140,8 +140,8 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
       }),
       subtotal: Number(doc['subtotal']) || 0,
       shippingFee: Number(doc['shippingFee']) || 0,
-      shippingLabel: doc['shippingEstimate']?.['courierName']
-        ? `Shipping (${String(doc['shippingEstimate']['courierName'])})`
+      shippingLabel: doc['shippingQuote']?.['itemCount']
+        ? `Shipping (${Number(doc['shippingQuote']['itemCount'])} ${Number(doc['shippingQuote']['itemCount']) === 1 ? 'item' : 'items'})`
         : 'Shipping',
       shippingDiscount: Number(doc['shippingDiscount']) || 0,
       total: Number(doc['total']) || 0,

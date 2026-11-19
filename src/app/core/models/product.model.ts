@@ -33,10 +33,4 @@ export interface Product {
   /** Average of the customers' star ratings (1–5), or null with no reviews yet. From `ratingSum` / `ratingCount`. */
   ratingAverage: number | null;
   ratingCount: number;
-  /** Shipping weight of one unit in kg; null until staff enter it (checkout then uses the default weight). */
-  weightKg: number | null;
-  /** Packed size of one unit in cm, for couriers that charge volumetric weight; null when not entered. */
-  lengthCm: number | null;
-  widthCm: number | null;
-  heightCm: number | null;
 }

@@ -72,12 +72,8 @@
             <span>{{ subtotal() | currency:'PHP':'symbol-narrow':'1.0-0' }}</span>
           </div>
           <div class="summary-row">
-            <span>Est. shipping @if (shippingArea(); as area) { ({{ area }}) }</span>
-            @if (shippingFee()) {
-              <span>{{ shippingFee() | currency:'PHP':'symbol-narrow':'1.0-0' }}</span>
-            } @else {
-              <span>Depends on your address</span>
-            }
+            <span>Shipping</span>
+            <span>{{ shippingFee() | currency:'PHP':'symbol-narrow':'1.0-0' }}</span>
           </div>
           <nz-divider />
           <div class="summary-row total-row">

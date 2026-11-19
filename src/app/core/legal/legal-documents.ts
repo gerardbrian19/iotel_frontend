@@ -37,7 +37,7 @@ export interface LegalDocument {
   sections: readonly LegalSection[];
 }
 
-export const TERMS_VERSION = '1.7';
+export const TERMS_VERSION = '1.8';
 export const PRIVACY_VERSION = '1.5';
 
 const CONTACT_CONFIRM =
@@ -265,7 +265,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
         {
           kind: 'list',
           items: [
-            'A shipping fee is added at checkout, per order. It is estimated from the total weight of the order (or its volumetric weight, when the courier charges by size), your delivery area and the rates of the courier Goldcomm uses, and checkout shows it before you pay. Goldcomm brings parcels to the courier itself, so the fee is an estimate: if the courier charges more, we will tell you before collecting any difference, and you can discuss it with us first.',
+            'A shipping fee is added at checkout, per order, based on the number of items in it: ₱250 for up to 5 items, plus ₱30 for each item after that (every unit counts, so 3 products with 2 of each is 6 items). Checkout shows the fee before you pay.',
             'We deliver to the address you choose at checkout. Please make sure it and the mobile number are correct and that someone can receive the order. The address cannot be changed in IOTEL once the order is placed.',
             'The estimated delivery date shown on your order is an estimate, not a guaranteed delivery date. Actual delivery depends on stock, the courier and your location.',
             'When the order ships, we show the courier and, where available, a tracking number.',

@@ -51,9 +51,6 @@ export class CheckoutComponent {
   readonly items = this.cart.items;
   readonly subtotal = computed(() => this.cart.subtotal);
   readonly shippingFee = computed(() => this.cart.shippingFee);
-  readonly shippingArea = computed(() => this.cart.shippingArea);
-  /** The cheapest available courier's estimate; customers don't pick the courier, Goldcomm books it. */
-  readonly shippingEstimate = this.cart.shippingEstimate;
   /** Only applied when the customer clicks it, and removable until the order is placed. */
   readonly voucherApplied = signal(false);
   readonly voucherCode = FREE_SHIPPING_VOUCHER;
@@ -90,9 +87,7 @@ export class CheckoutComponent {
       !this.placing() &&
       this.items().length > 0 &&
       this.problems().length === 0 &&
-      (this.provider() === 'paymongo' || this.transferReceivers().length > 0) &&
-      // With an address, there must be a courier to price the shipping.
-      (!this.address() || !!this.shippingEstimate()),
+      (this.provider() === 'paymongo' || this.transferReceivers().length > 0),
   );
   readonly canPlace = computed(() => this.readyButAddress() && !!this.address());
 
@@ -137,7 +132,6 @@ export class CheckoutComponent {
         address: { fullName, addressLine, city, province, zip, mobile },
         provider: this.provider(),
         voucher: this.voucherApplied() ? this.voucherCode : null,
-        courierId: this.shippingEstimate()?.courierId ?? null,
       })
       .subscribe({
         next: ({ orderId, checkoutUrl }) => {

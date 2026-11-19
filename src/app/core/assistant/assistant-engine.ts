@@ -1,3 +1,4 @@
+import { SHIPPING_FEE_TEXT } from '../shipping/shipping-calc';
 import {
   BOOKING_HORIZON_DAYS,
   BOOKING_LEAD_DAYS,
@@ -74,8 +75,6 @@ export interface AssistantContext {
   /** The viewer's own orders. */
   orders: readonly Order[];
   cart: { items: readonly CartItem[]; subtotal: number; shippingFee: number; total: number };
-  /** Names of the couriers customers can choose at checkout. */
-  courierNames: readonly string[];
   /** The customer's default saved address, for delivery times and fees. */
   deliveryAddress: { city: string; province: string } | null;
   favoritesCount: number;
@@ -1130,16 +1129,13 @@ function titleCase(text: string): string {
   return text.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** How shipping is priced (weight, courier, area), with the cart's current estimate and the delivery time. */
+/** How shipping is priced (by item count), with the cart's current fee and the delivery time. */
 function shippingReply(q: string, ctx: AssistantContext): AssistantReply {
   const named = findPlaceIn(q);
   const zone = named?.zone ?? (ctx.deliveryAddress ? deliveryZoneOf(ctx.deliveryAddress) : null);
-  const couriers = ctx.courierNames.length
-    ? ` (${ctx.courierNames.join(', ').replace(/, ([^,]*)$/, ' or $1')})`
-    : '';
   const estimate =
     ctx.cart.items.length && ctx.cart.shippingFee && !named
-      ? `For your cart right now, checkout estimates ${peso(ctx.cart.shippingFee)}.\n\n`
+      ? `For your cart right now, shipping is ${peso(ctx.cart.shippingFee)}.\n\n`
       : '';
   const days = zone
     ? `Delivery to ${named ? DELIVERY_ZONES[zone].short : 'your default address'} usually takes ${deliveryDaysLabel(zone)}.`
@@ -1147,8 +1143,7 @@ function shippingReply(q: string, ctx: AssistantContext): AssistantReply {
   return {
     text:
       estimate +
-      `Shipping is worked out from your order's total weight and your delivery area, using the rates of the couriers we ship with${couriers}: a light order costs less than a heavy one, and checkout shows the fee before you pay.\n\n` +
-      "It's an estimate, because we bring the parcel to the courier ourselves. If the courier charges more, we'll tell you before collecting anything.\n\n" +
+      `Shipping is ${SHIPPING_FEE_TEXT}, anywhere in the Philippines. It counts every item, so 3 products × 2 each is 6 items. Checkout shows the fee before you pay.\n\n` +
       days,
     links: [MY_ORDERS],
     followUps: [

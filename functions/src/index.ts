@@ -6,7 +6,7 @@
  *   (docs/paymongo-setup.md).
  * - manual-payments.ts: GCash / bank transfers checked by staff and on-site booking payments (docs/manual-payments.md).
  * - invoices.ts: invoices emailed to the customer after payment (automatically for PayMongo, by staff otherwise).
- * - shipping-calc.ts / shipping-notices.ts: weight-based shipping estimates (a copy of the app's calculator) and the
+ * - shipping-calc.ts / shipping-notices.ts: the item-count shipping fee (a copy of the app's calculator) and the
  *   email telling a customer the actual courier fee was higher than the estimate.
  * - activity.ts: the activity log (`activityLog`), written by triggers on orders, bookings, products, services, payment
  *   receivers and users.

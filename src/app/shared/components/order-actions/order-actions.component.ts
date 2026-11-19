@@ -30,7 +30,6 @@ import { proofUnderReview } from '../../../core/payments/manual-payments';
 import { refundAccountLabel, refundsManually } from '../../../core/payments/payment-methods';
 import { AuthService } from '../../../core/services/auth.service';
 import { OrderService, orderErrorMessage } from '../../../core/services/order.service';
-import { ShippingService } from '../../../core/services/shipping.service';
 import { MobileInputDirective } from '../../directives/mobile-input.directive';
 import { normalizeMobile, requiredTrimmed } from '../../utils/validators';
 import { InvoiceStatusComponent } from '../invoice-status/invoice-status.component';
@@ -87,7 +86,6 @@ export class OrderActionsComponent {
   private readonly msg = inject(NzMessageService);
   private readonly modal = inject(NzModalService);
   private readonly fb = inject(FormBuilder);
-  private readonly shipping = inject(ShippingService);
 
   readonly order = input.required<Order>();
 
@@ -121,13 +119,6 @@ export class OrderActionsComponent {
     trackingNumber: ['', Validators.maxLength(60)],
     shippedOn: [''],
   });
-  /** Courier names for the ship form's suggestions. */
-  readonly courierNames = computed(() =>
-    (this.shipping.couriers().length
-      ? this.shipping.couriers()
-      : this.shipping.activeCouriers()
-    ).map((c) => c.name),
-  );
 
   readonly adjustmentVisible = signal(false);
   readonly adjustmentStatus = signal<'collected' | 'waived'>('collected');
@@ -203,7 +194,7 @@ export class OrderActionsComponent {
 
   openShip(): void {
     this.shipForm.reset({
-      courier: this.order().shippingEstimate?.courierName ?? '',
+      courier: '',
       trackingNumber: '',
       // Today in the Philippines.
       shippedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }),

@@ -27,14 +27,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db } from './app.js';
 import { CANCEL_REQUEST_REASONS } from './cancellations.js';
 import { DELIVERY_ZONES, FREE_SHIPPING_VOUCHER, deliveryZoneOf } from './delivery.js';
-import {
-  availableCouriers,
-  estimateShipping,
-  isRemoteArea,
-  toCourierRates,
-  toMeasure,
-  toShippingSettings,
-} from './shipping-calc.js';
+import { shippingQuote as quoteShipping } from './shipping-calc.js';
 import {
   CheckoutSessionAttributes,
   Kind,
@@ -196,30 +189,6 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
   if (voucher !== null && voucher !== FREE_SHIPPING_VOUCHER) {
     throw new HttpsError('invalid-argument', 'This voucher is not valid.');
   }
-  const requestedCourier = req.data?.courierId ?? null;
-  if (requestedCourier !== null && typeof requestedCourier !== 'string') {
-    throw new HttpsError('invalid-argument', 'Unknown courier.');
-  }
-  // Shipping is priced here from the courier rates and the products' weights, never from the browser.
-  const [courierDocs, settingsDoc] = await Promise.all([
-    db.collection('couriers').get(),
-    db.doc('shippingConfig/settings').get(),
-  ]);
-  const couriers = availableCouriers(courierDocs.docs.map((d) => toCourierRates(d.id, d.data())));
-  const shippingSettings = toShippingSettings(settingsDoc.data());
-  if (!couriers.length) {
-    throw new HttpsError(
-      'failed-precondition',
-      'No courier is available right now. Please message us to arrange delivery.',
-    );
-  }
-  if (requestedCourier !== null && !couriers.some((c) => c.id === requestedCourier)) {
-    throw new HttpsError(
-      'failed-precondition',
-      'That courier is not available any more. Please choose another one.',
-    );
-  }
-  const remoteArea = isRemoteArea(address, shippingSettings.remoteAreas);
   const origin = provider === 'paymongo' ? appOrigin(req.data?.origin) : '';
   if (provider === 'manual') {
     const receivers = await db
@@ -237,7 +206,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
 
   const orderRef = db.collection('orders').doc();
   const counterRef = db.doc('counters/orders');
-  const { code, items, total, shippingFee, shippingDiscount, shippingEstimate } =
+  const { code, items, total, shippingFee, shippingDiscount, shippingQuote } =
     await db.runTransaction(async (tx) => {
       const [counter, ...products] = await tx.getAll(
         counterRef,
@@ -266,22 +235,10 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
           imageUrl: String(snap.get('imageUrl') ?? ''),
         };
       });
-      const weightLines = products.map((snap) => ({
-        qty: lines.get(snap.id)!,
-        weightKg: toMeasure(snap.get('weightKg')),
-        lengthCm: toMeasure(snap.get('lengthCm')),
-        widthCm: toMeasure(snap.get('widthCm')),
-        heightCm: toMeasure(snap.get('heightCm')),
-      }));
-      const estimates = couriers
-        .map((courier) =>
-          estimateShipping(weightLines, deliveryZone, remoteArea, courier, shippingSettings),
-        )
-        .sort((a, b) => a.fee - b.fee);
-      const shippingEstimate =
-        estimates.find((e) => e.courierId === requestedCourier) ?? estimates[0];
-      // `shippingFee` stays the estimate before any voucher, so the order can show it next to the discount.
-      const shippingFee = Math.round(shippingEstimate.fee * 100) / 100;
+      // Priced here from the quantities in the order (never a fee sent by the browser): see shipping-calc.ts.
+      const shippingQuote = quoteShipping(items.map((item) => item.qty));
+      // `shippingFee` stays the fee before any voucher, so the order can show it next to the discount.
+      const shippingFee = shippingQuote.fee;
       const shippingDiscount = voucher ? shippingFee : 0;
       const subtotal =
         Math.round(items.reduce((sum, item) => sum + item.price * item.qty, 0) * 100) / 100;
@@ -299,7 +256,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
         shippingFee,
         shippingDiscount,
         ...(voucher ? { voucherCode: voucher } : {}),
-        shippingEstimate,
+        shippingQuote,
         total,
         address,
         payment:
@@ -319,7 +276,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
         total,
         shippingFee,
         shippingDiscount,
-        shippingEstimate,
+        shippingQuote,
       };
     });
 
@@ -344,7 +301,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
               {
                 currency: 'PHP',
                 amount: centavos(shippingFee),
-                name: `Shipping (${shippingEstimate.courierName}, ${shippingEstimate.chargeableWeightKg} kg)`,
+                name: `Shipping (${shippingQuote.itemCount} ${shippingQuote.itemCount === 1 ? 'item' : 'items'})`,
                 quantity: 1,
               },
             ]

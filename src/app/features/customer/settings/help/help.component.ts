@@ -4,6 +4,7 @@ import { NzCollapseModule } from 'ng-zorro-antd/collapse';
 import { NzDividerModule } from 'ng-zorro-antd/divider';
 import { NzIconModule } from 'ng-zorro-antd/icon';
 import { BOOKING_HORIZON_DAYS, BOOKING_LEAD_DAYS } from '../../../../core/booking/schedule';
+import { SHIPPING_FEE_TEXT } from '../../../../core/shipping/shipping-calc';
 
 interface HelpLink {
   icon: string;
@@ -74,8 +75,7 @@ export class HelpComponent {
         },
         {
           question: 'How much is shipping?',
-          answer:
-            "It's worked out from your order's total weight, and your delivery area, using the rates of the couriers we ship with (such as LBC Express, Flash Express or GoGo Xpress), so a light order costs less than a heavy one. Checkout shows the fee before you pay. It's an estimate because we bring the parcel to the courier ourselves; if the courier charges more, we tell you before collecting anything.",
+          answer: `Shipping is ${SHIPPING_FEE_TEXT}, anywhere in the Philippines. Every item counts, so 3 products with 2 of each is 6 items. Checkout shows the fee before you pay.`,
         },
         {
           question: 'How do I track my order?',

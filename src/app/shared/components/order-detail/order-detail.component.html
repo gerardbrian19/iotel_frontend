@@ -31,8 +31,8 @@
         <div class="od-row">
           <span
             >{{ order().shippingDiscount ? 'Original Delivery Fee' : 'Shipping' }}
-            @if (order().shippingEstimate; as est) {
-              (est., {{ est.courierName }} · {{ est.chargeableWeightKg }} kg)
+            @if (order().shippingQuote; as quote) {
+              ({{ quote.itemCount }} {{ quote.itemCount === 1 ? 'item' : 'items' }})
             }</span
           ><span>{{ order().shippingFee | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>
         </div>
