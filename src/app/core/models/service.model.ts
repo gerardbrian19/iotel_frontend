@@ -66,6 +66,21 @@ export interface BookingQuote {
 /** Set when the customer chooses how to pay the quote (PayMongo, a transfer or on site); only the backend writes it. */
 export type BookingPayment = Payment;
 
+/**
+ * The product order that pays for an installation booked at checkout (`Booking.payWithOrder`). Written only by the
+ * backend (functions/src/installations.ts): when the order is created, then `paidAt` when it is paid, or
+ * `refundedAt` when it is refunded. Removed if the order is cancelled before it is paid.
+ */
+export interface BookingLinkedOrder {
+  orderId: string;
+  /** e.g. `ORD-0007`. */
+  code: string;
+  /** The quote as added to the order. */
+  amount: number;
+  paidAt?: string;
+  refundedAt?: string;
+}
+
 export interface Booking {
   /** `bookings/{id}` document id. */
   id: string;
@@ -87,6 +102,12 @@ export interface Booking {
   /** The chat thread where the customer and staff discuss this booking. */
   conversationId: string;
   quote?: BookingQuote;
+  /**
+   * An on-site installation asked for at checkout: it is paid together with the products, never on its own, so it has
+   * no `payment` of its own (the money is on the order).
+   */
+  payWithOrder?: boolean;
+  linkedOrder?: BookingLinkedOrder;
   payment?: BookingPayment;
   invoice?: InvoiceInfo;
   createdAt?: string;

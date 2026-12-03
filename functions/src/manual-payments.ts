@@ -29,6 +29,7 @@ import {
   requireStaff,
   stageEvent,
 } from './payment-common.js';
+import { markInstallationsPaid, payAtCheckout, readInstallations } from './installations.js';
 import { trySendInvoice } from './invoices.js';
 import { MAIL_SECRETS } from './mail.js';
 
@@ -180,6 +181,7 @@ export const submitManualPayment = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
       ) {
         throw new HttpsError('failed-precondition', 'This booking is not waiting for payment.');
       }
+      if (snap.get('payWithOrder') === true) throw payAtCheckout();
       due = Number(snap.get('quote.amount')) || 0;
       checkSentAt(sentAt, snap.get('quote.quotedAt') as Timestamp | undefined);
     }
@@ -275,6 +277,9 @@ export const reviewManualPayment = onCall({ secrets: MAIL_SECRETS }, async (req)
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'This could not be found.');
+    // Installations paid with this order (installations.ts), read before any write.
+    const installations =
+      kind === 'order' && decision === 'approve' ? await readInstallations(tx, snap) : [];
     const payment = (snap.get('payment') as DocumentData | undefined) ?? {};
     const manual = payment['manual'] as DocumentData | undefined;
     if (payment['status'] !== 'Unpaid' || manual?.['state'] !== 'submitted') {
@@ -309,6 +314,9 @@ export const reviewManualPayment = onCall({ secrets: MAIL_SECRETS }, async (req)
           sender,
         );
       }
+      if (kind === 'order' && snap.get('status') !== 'Cancelled') {
+        markInstallationsPaid(tx, snap, installations, ` by ${methodLabel(method)}`);
+      }
     } else {
       // Free the reference number: it may have been mistyped, and the customer sends it again.
       tx.delete(
@@ -333,7 +341,11 @@ export const reviewManualPayment = onCall({ secrets: MAIL_SECRETS }, async (req)
   });
   logger.info('Transfer reviewed', { kind, id, decision, by: staff.uid });
   if (decision === 'approve' && req.data?.sendInvoice === true) {
-    const invoiceError = await trySendInvoice(kind, id, { id: staff.uid, name: staff.name, role: staff.role });
+    const invoiceError = await trySendInvoice(kind, id, {
+      id: staff.uid,
+      name: staff.name,
+      role: staff.role,
+    });
     return { ok: true, invoiceError };
   }
   return { ok: true };
@@ -359,6 +371,7 @@ export const chooseOnsitePayment = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
     ) {
       throw new HttpsError('failed-precondition', 'This booking is not waiting for payment.');
     }
+    if (snap.get('payWithOrder') === true) throw payAtCheckout();
     if (snap.get('quote.allowOnsite') !== true) {
       throw new HttpsError('failed-precondition', 'This quotation has to be paid in advance.');
     }
@@ -392,78 +405,91 @@ export const chooseOnsitePayment = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
  * Staff: records a payment received on site for a confirmed booking, and with `complete` also completes it. With
  * `sendInvoice` it also emails the invoice (as `reviewManualPayment`).
  */
-export const recordOnsitePayment = onCall({ secrets: [PAYMONGO_SECRET_KEY, ...MAIL_SECRETS] }, async (req) => {
-  const staff = await requireStaff(req);
-  const id = docId(req.data?.bookingId);
-  const method = req.data?.method as (typeof ONSITE_METHODS)[number];
-  if (!ONSITE_METHODS.includes(method))
-    throw new HttpsError('invalid-argument', 'Choose how the customer paid.');
-  const amount = amountOf(req.data?.amount);
-  const receiptNumber = text(req.data?.receiptNumber, 40);
-  const complete = req.data?.complete === true;
-  const ref = db.doc(`bookings/${id}`);
-  let openSession: string | null = null;
+export const recordOnsitePayment = onCall(
+  { secrets: [PAYMONGO_SECRET_KEY, ...MAIL_SECRETS] },
+  async (req) => {
+    const staff = await requireStaff(req);
+    const id = docId(req.data?.bookingId);
+    const method = req.data?.method as (typeof ONSITE_METHODS)[number];
+    if (!ONSITE_METHODS.includes(method))
+      throw new HttpsError('invalid-argument', 'Choose how the customer paid.');
+    const amount = amountOf(req.data?.amount);
+    const receiptNumber = text(req.data?.receiptNumber, 40);
+    const complete = req.data?.complete === true;
+    const ref = db.doc(`bookings/${id}`);
+    let openSession: string | null = null;
 
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) throw new HttpsError('not-found', 'This booking could not be found.');
-    const payment = (snap.get('payment') as DocumentData | undefined) ?? {};
-    if (
-      snap.get('status') !== 'Confirmed' ||
-      payment['status'] === 'Paid' ||
-      payment['status'] === 'Refunded'
-    ) {
-      throw new HttpsError('failed-precondition', 'This booking is not waiting for payment.');
-    }
-    if (payment['manual']?.['state'] === 'submitted') {
-      throw new HttpsError(
-        'failed-precondition',
-        'The customer sent a transfer for this booking. Check it first.',
-      );
-    }
-    if (payment['provider'] === 'paymongo' && typeof payment['checkoutSessionId'] === 'string') {
-      openSession = payment['checkoutSessionId'];
-    }
-    tx.update(ref, {
-      payment: {
-        provider: 'onsite',
-        status: 'Paid',
-        amount,
-        method,
-        paymentId: receiptNumber,
-        paidAt: FieldValue.serverTimestamp(),
-        onsite: {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'This booking could not be found.');
+      const payment = (snap.get('payment') as DocumentData | undefined) ?? {};
+      if (
+        snap.get('status') !== 'Confirmed' ||
+        payment['status'] === 'Paid' ||
+        payment['status'] === 'Refunded'
+      ) {
+        throw new HttpsError('failed-precondition', 'This booking is not waiting for payment.');
+      }
+      if (snap.get('linkedOrder.orderId')) {
+        throw new HttpsError(
+          'failed-precondition',
+          `This installation is being paid with order ${String(snap.get('linkedOrder.code') ?? '')}. Record the payment on that order instead.`,
+        );
+      }
+      if (payment['manual']?.['state'] === 'submitted') {
+        throw new HttpsError(
+          'failed-precondition',
+          'The customer sent a transfer for this booking. Check it first.',
+        );
+      }
+      if (payment['provider'] === 'paymongo' && typeof payment['checkoutSessionId'] === 'string') {
+        openSession = payment['checkoutSessionId'];
+      }
+      tx.update(ref, {
+        payment: {
+          provider: 'onsite',
+          status: 'Paid',
+          amount,
           method,
-          receiptNumber,
-          recordedBy: staff.uid,
-          recordedByName: staff.name,
-          recordedAt: FieldValue.serverTimestamp(),
+          paymentId: receiptNumber,
+          paidAt: FieldValue.serverTimestamp(),
+          onsite: {
+            method,
+            receiptNumber,
+            recordedBy: staff.uid,
+            recordedByName: staff.name,
+            recordedAt: FieldValue.serverTimestamp(),
+          },
         },
-      },
-      status: complete ? 'Completed' : 'Paid',
-      updatedAt: FieldValue.serverTimestamp(),
+        status: complete ? 'Completed' : 'Paid',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      stageEvent(
+        tx,
+        snap.get('conversationId'),
+        `Payment of ${peso(amount)} received on site (${methodLabel(method)}${receiptNumber ? `, receipt ${receiptNumber}` : ''}).${
+          complete ? ' The service is completed. Thank you!' : ' Your booking is confirmed.'
+        }`,
+        { id: staff.uid, name: staff.name, role: staff.role },
+      );
     });
-    stageEvent(
-      tx,
-      snap.get('conversationId'),
-      `Payment of ${peso(amount)} received on site (${methodLabel(method)}${receiptNumber ? `, receipt ${receiptNumber}` : ''}).${
-        complete ? ' The service is completed. Thank you!' : ' Your booking is confirmed.'
-      }`,
-      { id: staff.uid, name: staff.name, role: staff.role },
-    );
-  });
 
-  if (openSession) await expireSession(openSession);
-  logger.info('On-site payment recorded', {
-    bookingId: id,
-    amount,
-    method,
-    complete,
-    by: staff.uid,
-  });
-  if (req.data?.sendInvoice === true) {
-    const invoiceError = await trySendInvoice('booking', id, { id: staff.uid, name: staff.name, role: staff.role });
-    return { ok: true, invoiceError };
-  }
-  return { ok: true };
-});
+    if (openSession) await expireSession(openSession);
+    logger.info('On-site payment recorded', {
+      bookingId: id,
+      amount,
+      method,
+      complete,
+      by: staff.uid,
+    });
+    if (req.data?.sendInvoice === true) {
+      const invoiceError = await trySendInvoice('booking', id, {
+        id: staff.uid,
+        name: staff.name,
+        role: staff.role,
+      });
+      return { ok: true, invoiceError };
+    }
+    return { ok: true };
+  },
+);

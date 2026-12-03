@@ -123,7 +123,8 @@ export function paymentSummary(
       record(booking.payment, booking.status === 'Cancelled', summary.collectedBookings);
       if (proofUnderReview(booking.payment)) add(summary.toVerify, booking.payment.amount);
     }
-    if (booking.status === 'Confirmed' && booking.payment?.status !== 'Paid') {
+    // An installation already in an order is counted there (the order's total includes it).
+    if (booking.status === 'Confirmed' && booking.payment?.status !== 'Paid' && !booking.linkedOrder) {
       add(summary.awaiting, booking.quote?.amount ?? 0);
     }
   }

@@ -58,6 +58,8 @@ export interface PlaceOrder {
   provider: Extract<PaymentProvider, 'paymongo' | 'manual'>;
   /** A voucher the customer applied; the backend checks it and works out the discount. */
   voucher: string | null;
+  /** Confirmed installation bookings (`payWithOrder`) paid together with the products. */
+  installationBookingIds?: readonly string[];
 }
 
 /** The shipping rate stored on the order by createOrderCheckout; trusted as written (functions only). */
@@ -131,6 +133,16 @@ function toOrder(snap: QueryDocumentSnapshot<DocumentData>): Order {
     shippingDiscount: Number(data['shippingDiscount']) || 0,
     voucherCode: data['voucherCode'] ? String(data['voucherCode']) : undefined,
     total: Number(data['total']) || 0,
+    installations: Array.isArray(data['installations'])
+      ? (data['installations'] as DocumentData[]).map((entry) => ({
+          bookingId: String(entry['bookingId'] ?? ''),
+          serviceName: String(entry['serviceName'] ?? 'On-site installation'),
+          amount: Number(entry['amount']) || 0,
+          preferredDate: String(entry['preferredDate'] ?? ''),
+          preferredTime: String(entry['preferredTime'] ?? ''),
+        }))
+      : undefined,
+    installationAmount: Number(data['installationAmount']) || 0,
     payment: toPayment(data['payment']),
     invoice: toInvoice(data['invoice']),
     address: {
@@ -294,6 +306,9 @@ export class OrderService {
         provider: input.provider,
         voucher: input.voucher,
         origin: window.location.origin,
+        ...(input.installationBookingIds?.length
+          ? { installationBookingIds: input.installationBookingIds }
+          : {}),
       });
       return res.data;
     });

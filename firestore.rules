@@ -436,10 +436,17 @@ service cloud.firestore {
         && quote.get('allowOnsite', false) is bool;
     }
 
+    // An installation booked at checkout, paid together with the product order (functions/src/installations.ts).
+    // `linkedOrder` is written only by the backend, when the order that pays for it is created.
+    function linkedToOrder(booking) {
+      return booking.keys().hasAny(['linkedOrder']);
+    }
+
     function validNewBooking(booking, bookingId) {
       return booking.keys().hasOnly(['serviceId', 'serviceName', 'servicePrice', 'customerId', 'customerName',
           'customerEmail', 'customerMobile', 'preferredDate', 'preferredTime', 'notes', 'status', 'conversationId',
-          'createdAt', 'updatedAt'])
+          'createdAt', 'updatedAt', 'payWithOrder'])
+        && booking.get('payWithOrder', true) == true
         && booking.keys().hasAll(['serviceId', 'serviceName', 'servicePrice', 'customerId', 'customerName',
           'customerEmail', 'customerMobile', 'preferredDate', 'preferredTime', 'notes', 'status', 'conversationId',
           'createdAt', 'updatedAt'])
@@ -483,6 +490,7 @@ service cloud.firestore {
           && resource.data.status in ['Pending', 'Confirmed']
           && !bookingPaid(resource.data)
           && !proofUnderReview(resource.data)
+          && !linkedToOrder(resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
           && request.resource.data.status == 'Cancelled'
           && request.resource.data.updatedAt == request.time)
@@ -492,12 +500,15 @@ service cloud.firestore {
         || (isStaffOrAdmin()
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['customerId', 'customerName',
             'customerEmail', 'customerMobile', 'serviceId', 'serviceName', 'servicePrice', 'conversationId',
-            'notes', 'createdAt', 'payment', 'invoice'])
+            'notes', 'createdAt', 'payment', 'invoice', 'payWithOrder', 'linkedOrder'])
           && request.resource.data.status in ['Pending', 'Confirmed', 'Paid', 'Completed', 'Cancelled']
           && (request.resource.data.status != 'Paid' || resource.data.status == 'Paid')
           && (request.resource.data.status != 'Completed' || resource.data.status in ['Paid', 'Completed'])
           && (request.resource.data.status != 'Cancelled' || resource.data.status == 'Cancelled'
-            || (!bookingPaid(resource.data) && !proofUnderReview(resource.data)))
+            || (!bookingPaid(resource.data) && !proofUnderReview(resource.data) && !linkedToOrder(resource.data)))
+          // In an order that isn't paid yet: the order's total holds this quote, so it can't change.
+          && (!linkedToOrder(resource.data) || !(resource.data.status in ['Pending', 'Confirmed'])
+            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['quote', 'status']))
           && (!request.resource.data.keys().hasAny(['quote']) || validQuote(request.resource.data.quote))
           && (!proofUnderReview(resource.data)
             || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['quote', 'status']))

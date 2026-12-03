@@ -100,6 +100,15 @@ export interface OrderCancelRequest {
 }
 
 /** A document of the Firestore `orders` collection. */
+/** An installation booking whose agreed quote is paid with the order. */
+export interface OrderInstallation {
+  bookingId: string;
+  serviceName: string;
+  amount: number;
+  preferredDate: string;
+  preferredTime: string;
+}
+
 export interface Order {
   /** `orders/{id}` document id. Use `code` wherever a person reads or says it. */
   id: string;
@@ -122,6 +131,10 @@ export interface Order {
   shippingQuote?: ShippingQuote;
   shippingAdjustment?: ShippingAdjustment;
   total: number;
+  /** On-site installations paid together with this order (functions/src/installations.ts). */
+  installations?: OrderInstallation[];
+  /** Their quotes added up; included in `total`, not in `subtotal`. */
+  installationAmount?: number;
   payment: OrderPayment;
   invoice?: InvoiceInfo;
   address: ShippingAddress;

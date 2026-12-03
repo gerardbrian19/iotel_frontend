@@ -85,6 +85,103 @@
             }
           </nz-card>
 
+          <!-- On-site installation for Antennas / CCTV / Networking, paid together with the products -->
+          @if (showInstallation()) {
+            <nz-card id="checkout-installation" class="section-card" nzTitle="On-site installation">
+              <p class="install-copy">
+                Your cart has products we can install for you
+                ({{ eligibleInstallationItems().length }}
+                {{ eligibleInstallationItems().length === 1 ? 'product' : 'products' }}: antennas, CCTV
+                or networking). Do you want on-site installation?
+              </p>
+              <div class="pay-options" role="radiogroup" aria-label="On-site installation">
+                <button
+                  type="button"
+                  role="radio"
+                  class="pay-option"
+                  [class.selected]="installationChoice() === 'yes'"
+                  [attr.aria-checked]="installationChoice() === 'yes'"
+                  [disabled]="placing() || installationSubmitting()"
+                  (click)="chooseInstallation('yes')"
+                >
+                  <span nz-icon nzType="tool" class="paymongo-icon"></span>
+                  <div>
+                    <strong>Yes, install it for me</strong>
+                    <p>
+                      Pick a date, then agree the price with our team in chat. You pay for the products
+                      and the installation together, in one payment.
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  class="pay-option"
+                  [class.selected]="installationChoice() === 'no'"
+                  [attr.aria-checked]="installationChoice() === 'no'"
+                  [disabled]="placing() || installationSubmitting()"
+                  (click)="chooseInstallation('no')"
+                >
+                  <span nz-icon nzType="close-circle" class="paymongo-icon"></span>
+                  <div>
+                    <strong>No, products only</strong>
+                    <p>I'll install them myself or arrange it another way.</p>
+                  </div>
+                </button>
+              </div>
+
+              @if (installationChoice() === 'yes') {
+                @if (installationBooking(); as booking) {
+                  <nz-alert
+                    class="install-status"
+                    nzShowIcon
+                    [nzType]="installationConfirmed() ? 'success' : 'info'"
+                    [nzMessage]="
+                      installationConfirmed()
+                        ? 'Installation price agreed: ' +
+                          (installationAmount() | currency: 'PHP' : 'symbol-narrow' : '1.0-2')
+                        : 'Waiting for our team to quote the installation'
+                    "
+                    [nzDescription]="
+                      installationConfirmed()
+                        ? 'It is added to your total below. One payment covers the products and the installation (' +
+                          booking.preferredDate +
+                          ' ' +
+                          booking.preferredTime +
+                          ').'
+                        : 'Agree the price and schedule in chat. Once our team sends the quote, it appears here and you can pay for everything at once.'
+                    "
+                  />
+                  <a
+                    nz-button
+                    nzType="link"
+                    class="install-chat"
+                    [routerLink]="['/customer/messages']"
+                    [queryParams]="{ conversation: booking.conversationId }"
+                  >
+                    <span nz-icon nzType="message"></span> Open installation chat
+                  </a>
+                } @else {
+                  <p class="install-next">
+                    Next: book a date, then message our staff or admin in chat to finalize the
+                    installation price.
+                  </p>
+                  <button
+                    nz-button
+                    nzType="primary"
+                    nzBlock
+                    class="install-book"
+                    (click)="openInstallationForm()"
+                  >
+                    <span nz-icon nzType="calendar"></span> Book the installation
+                  </button>
+                }
+              } @else if (installationChoice() === null) {
+                <p class="install-hint">Choose an option to continue to payment.</p>
+              }
+            </nz-card>
+          }
+
           <!-- Payment -->
           <nz-card class="section-card" nzTitle="Payment">
             <div class="pay-options" role="radiogroup" aria-label="How to pay">
@@ -101,7 +198,7 @@
                   <strong>Pay online with PayMongo</strong>
                   <p>
                     You are taken to PayMongo's secure page to pay
-                    {{ total() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}. Your order is
+                    {{ combinedTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}. Your order is
                     confirmed as soon as the payment goes through. IOTEL never sees your card or
                     wallet details.
                   </p>
@@ -201,10 +298,20 @@
                 <span>{{ finalShippingFee() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
               </div>
             }
+            @if (installationChoice() === 'yes') {
+              <div class="summary-row">
+                <span>On-site installation</span>
+                <span>{{
+                  installationConfirmed()
+                    ? (installationAmount() | currency: 'PHP' : 'symbol-narrow' : '1.0-2')
+                    : 'Awaiting quote'
+                }}</span>
+              </div>
+            }
             <nz-divider />
             <div class="summary-row total-row">
               <span>Total</span>
-              <span>{{ total() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
+              <span>{{ combinedTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}</span>
             </div>
 
             <button
@@ -220,7 +327,7 @@
             >
               <span nz-icon nzType="lock"></span>
               {{ provider() === 'manual' ? 'Place order' : 'Pay' }}
-              {{ total() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}
+              {{ combinedTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }}
             </button>
             @if (placing()) {
               <p class="confirm-hint">
@@ -236,6 +343,16 @@
                   >
                 } @else if (problems().length) {
                   Update your cart to continue.
+                } @else if (showInstallation() && installationChoice() === null) {
+                  Choose whether you want on-site installation to continue.
+                } @else if (showInstallation() && installationChoice() === 'yes' && !installationBooking()) {
+                  Click "Book the installation" under On-site installation, or choose "No, products
+                  only".
+                } @else if (showInstallation() && installationChoice() === 'yes' && !installationConfirmed()) {
+                  Message our staff or admin in the installation chat to finalize the installation price.
+                  You can pay once it arrives, or choose "No, products only" to pay for the products now.
+                } @else if (provider() === 'manual' && !transferReceivers().length) {
+                  Bank / GCash transfers are not available right now. Pay online instead.
                 }
               </p>
             } @else if (!placing()) {
@@ -252,4 +369,84 @@
       </div>
     }
   </div>
+
+  <!-- On-site installation request -->
+  <nz-modal
+    [(nzVisible)]="installationModalVisible"
+    nzTitle="Book on-site installation"
+    [nzClosable]="!installationSubmitting()"
+    [nzMaskClosable]="!installationSubmitting()"
+    [nzKeyboard]="!installationSubmitting()"
+    [nzFooter]="null"
+    nzWidth="560px"
+  >
+    <ng-container *nzModalContent>
+      <form nz-form [formGroup]="installationForm" nzLayout="vertical" (ngSubmit)="submitInstallation()">
+        <p class="install-copy">
+          Choose when we should come. You are taken to the chat to agree the price with our team; then come
+          back here to pay for your products and the installation together.
+        </p>
+        <nz-form-item>
+          <nz-form-label nzRequired>Preferred date and time</nz-form-label>
+          <nz-form-control
+            [nzValidateStatus]="submitAttempted() && (!preferredDate() || !preferredTime()) ? 'error' : ''"
+            nzErrorTip="Choose a date and time."
+          >
+            <app-slot-picker [(date)]="preferredDate" [(time)]="preferredTime" />
+          </nz-form-control>
+        </nz-form-item>
+        <nz-form-item>
+          <nz-form-label nzRequired>Where and what to install</nz-form-label>
+          <nz-form-control nzErrorTip="Describe the site and the job (at least 10 characters).">
+            <textarea
+              nz-input
+              formControlName="notes"
+              rows="3"
+              maxlength="800"
+              placeholder="e.g. 4 CCTV cameras around a 2-storey house in Quezon City, cables through the ceiling"
+            ></textarea>
+          </nz-form-control>
+        </nz-form-item>
+        <nz-form-item>
+          <nz-form-label nzRequired>Full name</nz-form-label>
+          <nz-form-control nzErrorTip="Enter your full name.">
+            <input nz-input formControlName="customerName" autocomplete="name" />
+          </nz-form-control>
+        </nz-form-item>
+        <div class="install-row">
+          <nz-form-item>
+            <nz-form-label nzRequired>Email</nz-form-label>
+            <nz-form-control nzErrorTip="Enter a valid email address.">
+              <input nz-input type="email" formControlName="customerEmail" autocomplete="email" />
+            </nz-form-control>
+          </nz-form-item>
+          <nz-form-item>
+            <nz-form-label nzRequired>Mobile</nz-form-label>
+            <nz-form-control nzErrorTip="Use 09XXXXXXXXX.">
+              <input nz-input appMobileInput formControlName="customerMobile" autocomplete="tel" />
+            </nz-form-control>
+          </nz-form-item>
+        </div>
+        <div class="install-footer">
+          <button
+            nz-button
+            type="button"
+            [disabled]="installationSubmitting()"
+            (click)="installationModalVisible.set(false)"
+          >
+            Cancel
+          </button>
+          <button
+            nz-button
+            nzType="primary"
+            type="submit"
+            [nzLoading]="installationSubmitting()"
+            [disabled]="installationSubmitting()"
+          >
+            Book and open chat
+          </button>
+        </div>
+      </form>
+    </ng-container>
+  </nz-modal>
 </div>

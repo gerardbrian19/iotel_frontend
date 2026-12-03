@@ -79,6 +79,8 @@ export interface NewBooking {
   customerEmail: string;
   customerMobile: string;
   notes: string;
+  /** An installation asked for at checkout, paid together with the products (see `Booking.payWithOrder`). */
+  payWithOrder?: boolean;
 }
 
 export function toService(id: string, data: DocumentData): Service {
@@ -137,6 +139,16 @@ function toBooking(snap: QueryDocumentSnapshot<DocumentData>): Booking {
           note: String(quote['note'] ?? ''),
           quotedAt: isoOf(quote['quotedAt']),
           allowOnsite: quote['allowOnsite'] === true,
+        }
+      : undefined,
+    payWithOrder: data['payWithOrder'] === true,
+    linkedOrder: data['linkedOrder']
+      ? {
+          orderId: String(data['linkedOrder']['orderId'] ?? ''),
+          code: String(data['linkedOrder']['code'] ?? ''),
+          amount: Number(data['linkedOrder']['amount']) || 0,
+          paidAt: isoOf(data['linkedOrder']['paidAt']),
+          refundedAt: isoOf(data['linkedOrder']['refundedAt']),
         }
       : undefined,
     payment: payment ? toPayment(payment) : undefined,
@@ -298,6 +310,7 @@ export class BookingService {
         notes,
         status: 'Pending',
         conversationId,
+        ...(input.payWithOrder ? { payWithOrder: true } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -320,6 +333,14 @@ export class BookingService {
     return this.commit((batch) => {
       const user = this.requireUser();
       this.requireStatus(booking, ['Pending', 'Confirmed']);
+      const linked = this.current(booking).linkedOrder;
+      if (linked) {
+        throw new Error(
+          user.role === 'customer'
+            ? `This installation is in order ${linked.code}. Cancel that order first, or message us.`
+            : `This installation is in order ${linked.code}. It is cancelled with that order.`,
+        );
+      }
       if (this.current(booking).payment?.status === 'Paid') {
         throw new Error(
           user.role === 'customer'
@@ -358,6 +379,12 @@ export class BookingService {
         throw new Error('The customer has already paid for this booking.');
       if (proofUnderReview(this.current(booking).payment))
         throw new Error('The customer sent a transfer for this quote. Approve or reject it first.');
+      const linked = this.current(booking).linkedOrder;
+      if (linked) {
+        throw new Error(
+          `The customer already placed order ${linked.code} with this quote. It can change only if that order is cancelled.`,
+        );
+      }
       if (!Number.isFinite(amount) || amount < MIN_CHECKOUT_AMOUNT) {
         throw new Error(`Enter an amount of at least ${peso(MIN_CHECKOUT_AMOUNT)}.`);
       }
@@ -365,7 +392,8 @@ export class BookingService {
         amount: Math.round(amount * 100) / 100,
         note: note.trim(),
         quotedAt: serverTimestamp(),
-        allowOnsite,
+        // An installation paid with the order is paid at checkout, never on site.
+        allowOnsite: allowOnsite && !booking.payWithOrder,
       };
       batch.update(this.bookingRef(booking), {
         status: 'Confirmed',
@@ -377,9 +405,11 @@ export class BookingService {
         booking.conversationId,
         `Quotation for ${formatSlot(booking.preferredDate, booking.preferredTime)}: ${peso(quote.amount)}.` +
           `${quote.note ? ` ${quote.note}` : ''} ` +
-          (allowOnsite
-            ? 'Pay it in My Bookings (online or by bank / GCash transfer), or choose to pay on site.'
-            : 'Your booking is confirmed once it is paid in My Bookings (online or by bank / GCash transfer).'),
+          (booking.payWithOrder
+            ? 'Go back to checkout to pay for your products and this installation together.'
+            : quote.allowOnsite
+              ? 'Pay it in My Bookings (online or by bank / GCash transfer), or choose to pay on site.'
+              : 'Your booking is confirmed once it is paid in My Bookings (online or by bank / GCash transfer).'),
         'event',
       );
     });

@@ -249,3 +249,38 @@
     min-width: 0;
   }
 }
+
+.install-copy {
+  margin: 0 0 12px;
+}
+
+.install-status {
+  margin-top: 12px;
+}
+
+.install-hint {
+  margin: 10px 0 0;
+  color: #8C8C8C;
+}
+
+.install-row {
+  display: grid;
+  gap: 0 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.install-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.install-next {
+  margin: 12px 0 8px;
+  font-weight: 600;
+}
+
+.install-book {
+  background: #CC2020;
+  border-color: #CC2020;
+}

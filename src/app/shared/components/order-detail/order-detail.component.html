@@ -52,6 +52,13 @@
           }}</span>
         </div>
       }
+      <!-- On-site installation paid with the order (its quote was agreed in the booking's chat). -->
+      @for (installation of order().installations ?? []; track installation.bookingId) {
+        <div class="od-row">
+          <span>{{ installation.serviceName }} ({{ installation.preferredDate }} {{ installation.preferredTime }})</span
+          ><span>{{ installation.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>
+        </div>
+      }
       <div class="od-row od-total">
         <span>Total</span
         ><span>{{ order().total | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}</span>

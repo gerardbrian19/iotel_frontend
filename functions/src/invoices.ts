@@ -20,6 +20,7 @@ import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import PDFDocument from 'pdfkit';
 import { Actor, logActivity, orderCode } from './activity.js';
+import { installationsOf } from './installations.js';
 import { db } from './app.js';
 import { MAIL_SECRETS, sendMail } from './mail.js';
 import {
@@ -133,12 +134,26 @@ function buildInvoice(kind: Kind, doc: DocumentData, number: string): InvoiceDat
         [address['city'], address['province'], address['zip']].filter(Boolean).join(', '),
         String(address['mobile'] ?? ''),
       ].filter(Boolean),
-      lines: items.map((item) => {
-        const qty = Number(item['qty']) || 0;
-        const unitPrice = Number(item['price']) || 0;
-        return { description: String(item['name'] ?? ''), qty, unitPrice, amount: qty * unitPrice };
-      }),
-      subtotal: Number(doc['subtotal']) || 0,
+      lines: [
+        ...items.map((item) => {
+          const qty = Number(item['qty']) || 0;
+          const unitPrice = Number(item['price']) || 0;
+          return {
+            description: String(item['name'] ?? ''),
+            qty,
+            unitPrice,
+            amount: qty * unitPrice,
+          };
+        }),
+        // On-site installation paid with the order (installations.ts).
+        ...installationsOf(doc).map((entry) => ({
+          description: `${entry.serviceName} (${slotLabel(entry.preferredDate, entry.preferredTime)})`,
+          qty: 1,
+          unitPrice: entry.amount,
+          amount: entry.amount,
+        })),
+      ],
+      subtotal: (Number(doc['subtotal']) || 0) + (Number(doc['installationAmount']) || 0),
       shippingFee: Number(doc['shippingFee']) || 0,
       shippingLabel: doc['shippingQuote']?.['itemCount']
         ? `Shipping (${Number(doc['shippingQuote']['itemCount'])} ${Number(doc['shippingQuote']['itemCount']) === 1 ? 'item' : 'items'})`

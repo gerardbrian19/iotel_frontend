@@ -38,7 +38,10 @@ import {
   bookingErrorMessage,
   paysOnsite,
 } from '../../../core/services/booking.service';
-import { ManualPaymentService, invoiceWarning } from '../../../core/services/manual-payment.service';
+import {
+  ManualPaymentService,
+  invoiceWarning,
+} from '../../../core/services/manual-payment.service';
 import { InvoiceStatusComponent } from '../invoice-status/invoice-status.component';
 import { ManualPaymentPanelComponent } from '../manual-payment-panel/manual-payment-panel.component';
 import { PaymentProofComponent } from '../payment-proof/payment-proof.component';
@@ -151,9 +154,25 @@ export class BookingPanelComponent {
   readonly underReview = computed(() => proofUnderReview(this.booking().payment));
   readonly isPaid = computed(() => this.booking().payment?.status === 'Paid');
   readonly paidWith = computed(() => paymentMethodLabel(this.booking().payment?.method));
-  readonly providerLabel = computed(() => PAYMENT_PROVIDER_LABELS[this.booking().payment?.provider ?? 'paymongo']);
+  readonly providerLabel = computed(
+    () => PAYMENT_PROVIDER_LABELS[this.booking().payment?.provider ?? 'paymongo'],
+  );
+  /** An installation asked for at checkout: paid together with the products, never on its own. */
+  readonly withOrder = computed(() => !!this.booking().payWithOrder);
+  /** The order that pays for it, once the customer placed it. */
+  readonly linkedOrder = computed(() => this.booking().linkedOrder ?? null);
   /** The customer can still choose how to pay. */
-  readonly customerCanPay = computed(() => !this.isStaff() && this.awaitingPayment() && !this.underReview());
+  readonly customerCanPay = computed(
+    () => !this.isStaff() && this.awaitingPayment() && !this.underReview() && !this.withOrder(),
+  );
+  /** Send the customer back to checkout to pay for the products and this installation together. */
+  readonly payAtCheckout = computed(
+    () =>
+      !this.isStaff() &&
+      this.withOrder() &&
+      this.booking().status === 'Confirmed' &&
+      !this.linkedOrder(),
+  );
   readonly canChooseOnsite = computed(
     () => this.customerCanPay() && !!this.booking().quote?.allowOnsite && !this.paysOnsite(),
   );
@@ -164,10 +183,17 @@ export class BookingPanelComponent {
     return this.transferOpen() || this.underReview() || manual?.state === 'rejected';
   });
   /** Staff see what the customer sent for a transfer. */
-  readonly showProof = computed(() => this.isStaff() && !!this.booking().payment?.manual?.proofPath);
+  readonly showProof = computed(
+    () => this.isStaff() && !!this.booking().payment?.manual?.proofPath,
+  );
   /** Staff record money received on site (or any payment made at the shop) for a confirmed booking. */
   readonly canRecord = computed(
-    () => this.isStaff() && this.booking().status === 'Confirmed' && !this.isPaid() && !this.underReview(),
+    () =>
+      this.isStaff() &&
+      this.booking().status === 'Confirmed' &&
+      !this.isPaid() &&
+      !this.underReview() &&
+      !this.linkedOrder(),
   );
   /** Transfers, on-site and QR Ph payments are refunded by staff themselves, not through PayMongo. */
   readonly manualRefund = computed(() => {
@@ -180,12 +206,23 @@ export class BookingPanelComponent {
   /** Staff can still quote until it is paid. */
   readonly canQuote = computed(() => {
     const b = this.booking();
-    return (b.status === 'Pending' || b.status === 'Confirmed') && !this.isPaid() && !this.underReview();
+    return (
+      (b.status === 'Pending' || b.status === 'Confirmed') &&
+      !this.isPaid() &&
+      !this.underReview() &&
+      !this.linkedOrder()
+    );
   });
   /** Unpaid bookings only (not while a transfer is being checked); paid ones are cancelled by refunding them. */
   readonly canCancel = computed(() => {
     const b = this.booking();
-    return (b.status === 'Pending' || b.status === 'Confirmed') && !this.isPaid() && !this.underReview();
+    // One in an order is cancelled with that order (or by refunding it).
+    return (
+      (b.status === 'Pending' || b.status === 'Confirmed') &&
+      !this.isPaid() &&
+      !this.underReview() &&
+      !this.linkedOrder()
+    );
   });
   /** Staff refund a paid booking that hasn't been carried out, or one paid after it was cancelled. */
   readonly canRefund = computed(() => {
@@ -197,6 +234,12 @@ export class BookingPanelComponent {
     const b = this.booking();
     if (this.underReview()) return { label: 'Verifying payment', color: 'processing' };
     if (this.paysOnsite()) return { label: 'Booked · Pay on site', color: 'blue' };
+    if (this.withOrder() && this.awaitingPayment()) {
+      const linked = this.linkedOrder();
+      return linked
+        ? { label: `In order ${linked.code}`, color: 'processing' }
+        : { label: 'Pay at checkout', color: 'processing' };
+    }
     if (this.awaitingPayment()) return { label: 'Awaiting payment', color: 'processing' };
     switch (b.status) {
       case 'Pending':
@@ -216,6 +259,30 @@ export class BookingPanelComponent {
   readonly hint = computed(() => {
     const b = this.booking();
     const staff = this.isStaff();
+    const linked = this.linkedOrder();
+    if (b.status === 'Cancelled' && linked?.refundedAt) {
+      return `Cancelled: order ${linked.code} was refunded, including this installation.`;
+    }
+    if (b.status === 'Paid' && linked) {
+      return staff
+        ? `Paid with order ${linked.code}. Mark it completed once the installation is done.`
+        : `Paid with order ${linked.code}. Your installation is booked. See you on ${this.when()}.`;
+    }
+    if (this.withOrder() && (b.status === 'Pending' || b.status === 'Confirmed')) {
+      if (b.status === 'Pending') {
+        return staff
+          ? 'Installation asked for at checkout. Agree the price and date in chat, then send the quote; the customer pays it together with their products.'
+          : 'Discuss the installation with our team in chat. Once they send the quote, go back to checkout to pay for your products and the installation together.';
+      }
+      if (linked) {
+        return staff
+          ? `In order ${linked.code}, waiting for that order to be paid. The quote can't change unless the order is cancelled.`
+          : `Added to order ${linked.code}. Your installation is booked once that order is paid.`;
+      }
+      return staff
+        ? 'Quote sent. Waiting for the customer to pay at checkout, together with their products.'
+        : 'Your installation quote is ready. Go to checkout to pay for your products and the installation together.';
+    }
     if (b.status === 'Cancelled') {
       if (this.isPaid()) {
         return staff
@@ -249,7 +316,8 @@ export class BookingPanelComponent {
           : `We couldn't verify your payment: ${b.payment.manual.rejectReason ?? ''}`;
       }
       return staff
-        ? 'Waiting for the customer to pay online or by transfer' + (b.quote?.allowOnsite ? ', or choose to pay on site.' : '.')
+        ? 'Waiting for the customer to pay online or by transfer' +
+            (b.quote?.allowOnsite ? ', or choose to pay on site.' : '.')
         : 'Your quotation is ready. Pay it online or by bank / GCash transfer to confirm your booking' +
             (b.quote?.allowOnsite ? ', or choose to pay on site' : '') +
             '; the time slot is held for you until then.';
@@ -322,7 +390,8 @@ export class BookingPanelComponent {
       nzContent: `Your booking is confirmed now, and you pay ${this.booking().quote?.amount.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' })} at our shop on ${this.when()}. You can still pay online before then.`,
       nzOkText: 'Pay on site',
       nzCancelText: 'Back',
-      nzOnOk: () => this.run(this.manual.chooseOnsite(this.booking().id), 'Booked. You will pay on site.'),
+      nzOnOk: () =>
+        this.run(this.manual.chooseOnsite(this.booking().id), 'Booked. You will pay on site.'),
     });
   }
 

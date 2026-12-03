@@ -50,6 +50,17 @@ import {
   requireStaff,
   stageEvent,
 } from './payment-common.js';
+import {
+  INSTALLABLE_CATEGORIES,
+  cancelInstallations,
+  checkInstallation,
+  installationIdsOf,
+  installationsOf,
+  markInstallationsPaid,
+  payAtCheckout,
+  readInstallations,
+  releaseInstallations,
+} from './installations.js';
 
 const PAYMONGO_WEBHOOK_SECRET = defineSecret('PAYMONGO_WEBHOOK_SECRET');
 // Where PayMongo may send the customer back to, comma-separated (functions/.env).
@@ -204,14 +215,52 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
     }
   }
 
+  const installationIds = installationIdsOf(req.data?.installationBookingIds);
+
   const orderRef = db.collection('orders').doc();
   const counterRef = db.doc('counters/orders');
-  const { code, items, total, shippingFee, shippingDiscount, shippingQuote } =
+  const { code, items, total, shippingFee, shippingDiscount, shippingQuote, installationAmount } =
     await db.runTransaction(async (tx) => {
       const [counter, ...products] = await tx.getAll(
         counterRef,
         ...[...lines.keys()].map((id) => db.doc(`products/${id}`)),
       );
+      // Installations paid together with the products (installations.ts). All reads come before any write.
+      const bookings = installationIds.length
+        ? await tx.getAll(...installationIds.map((id) => db.doc(`bookings/${id}`)))
+        : [];
+      const linkedIds = [
+        ...new Set(
+          bookings
+            .map((booking) => booking.get('linkedOrder.orderId'))
+            .filter((id): id is string => typeof id === 'string' && !!id),
+        ),
+      ];
+      const linkedOrders = new Map(
+        (linkedIds.length
+          ? await tx.getAll(...linkedIds.map((id) => db.doc(`orders/${id}`)))
+          : []
+        ).map((snap) => [snap.id, snap]),
+      );
+      const installations = bookings.map((booking) =>
+        checkInstallation(
+          booking,
+          customer.uid,
+          linkedOrders.get(String(booking.get('linkedOrder.orderId') ?? '')),
+          MIN_CHECKOUT_AMOUNT,
+        ),
+      );
+      if (
+        installations.length &&
+        !products.some((snap) => INSTALLABLE_CATEGORIES.includes(String(snap.get('category'))))
+      ) {
+        throw new HttpsError(
+          'failed-precondition',
+          'On-site installation can only be paid with an order of antennas, CCTV or networking products.',
+        );
+      }
+      const installationAmount =
+        Math.round(installations.reduce((sum, entry) => sum + entry.amount, 0) * 100) / 100;
       // Same checks as `cartProblems()` in the app, against the live documents.
       const items = products.map((snap) => {
         const qty = lines.get(snap.id)!;
@@ -242,10 +291,18 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
       const shippingDiscount = voucher ? shippingFee : 0;
       const subtotal =
         Math.round(items.reduce((sum, item) => sum + item.price * item.qty, 0) * 100) / 100;
-      const total = subtotal + shippingFee - shippingDiscount;
+      const total = subtotal + shippingFee - shippingDiscount + installationAmount;
       const number = (counter.exists ? Number(counter.get('last')) || 0 : 0) + 1;
 
+      const code = orderCode(number);
+
       tx.set(counterRef, { last: number });
+      for (const entry of installations) {
+        tx.update(db.doc(`bookings/${entry.bookingId}`), {
+          linkedOrder: { orderId: orderRef.id, code, amount: entry.amount },
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       tx.set(orderRef, {
         number,
         customerId: customer.uid,
@@ -258,6 +315,7 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
         ...(voucher ? { voucherCode: voucher } : {}),
         shippingQuote,
         total,
+        ...(installations.length ? { installations, installationAmount } : {}),
         address,
         payment:
           provider === 'manual'
@@ -271,12 +329,13 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
         updatedAt: FieldValue.serverTimestamp(),
       });
       return {
-        code: orderCode(number),
+        code,
         items,
         total,
         shippingFee,
         shippingDiscount,
         shippingQuote,
+        installationAmount,
       };
     });
 
@@ -302,6 +361,16 @@ export const createOrderCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, as
                 currency: 'PHP',
                 amount: centavos(shippingFee),
                 name: `Shipping (${shippingQuote.itemCount} ${shippingQuote.itemCount === 1 ? 'item' : 'items'})`,
+                quantity: 1,
+              },
+            ]
+          : []),
+        ...(installationAmount > 0
+          ? [
+              {
+                currency: 'PHP',
+                amount: centavos(installationAmount),
+                name: 'On-site installation',
                 quantity: 1,
               },
             ]
@@ -399,7 +468,19 @@ function expireCheckoutOnCancel(
 
 export const onOrderCancelled = onDocumentUpdated(
   { document: 'orders/{orderId}', secrets: [PAYMONGO_SECRET_KEY] },
-  (event) => expireCheckoutOnCancel(event.data?.before.data(), event.data?.after.data()),
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    await expireCheckoutOnCancel(before, after);
+    // An installation in an order cancelled before it was paid goes back to waiting for the next checkout.
+    if (
+      before?.['status'] !== 'Cancelled' &&
+      after?.['status'] === 'Cancelled' &&
+      installationsOf(after).length
+    ) {
+      await releaseInstallations(event.params.orderId);
+    }
+  },
 );
 
 export const onBookingCancelled = onDocumentUpdated(
@@ -421,6 +502,7 @@ export const createBookingCheckout = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, 
   }
   if (snap.get('status') !== 'Confirmed')
     throw new HttpsError('failed-precondition', 'This booking is not waiting for payment.');
+  if (snap.get('payWithOrder') === true) throw payAtCheckout();
   const amount = Number(snap.get('quote.amount'));
   if (!(amount > 0))
     throw new HttpsError('failed-precondition', 'This booking has no confirmed amount yet.');
@@ -538,6 +620,8 @@ async function applyPaidCheckout(event: WebhookEvent): Promise<void> {
   await db.runTransaction(async (tx) => {
     const [seen, snap] = await Promise.all([tx.get(eventRef), tx.get(ref)]);
     if (seen.exists) return;
+    // Installations paid with this order (installations.ts), read before any write.
+    const installations = kind === 'order' && snap.exists ? await readInstallations(tx, snap) : [];
     tx.create(eventRef, {
       type: event.attributes.type,
       kind,
@@ -581,6 +665,10 @@ async function applyPaidCheckout(event: WebhookEvent): Promise<void> {
           : 'A payment was received for this cancelled booking. Our team will refund it.',
         SYSTEM_SENDER,
       );
+    }
+    if (kind === 'order' && snap.get('status') !== 'Cancelled') {
+      const via = methodLabel(method);
+      markInstallationsPaid(tx, snap, installations, via ? ` via ${via}` : '');
     }
     tx.update(ref, updates);
   });
@@ -711,6 +799,7 @@ export const refundPayment = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, async (r
             (fresh.get('items') as { productId: string; qty: number }[] | undefined) ?? [],
           )
         : [];
+    const installations = kind === 'order' ? await readInstallations(tx, fresh) : [];
     for (const line of restock) {
       if (line.exists) tx.update(line.ref, { stock: line.stock + line.qty });
     }
@@ -750,6 +839,13 @@ export const refundPayment = onCall({ secrets: [PAYMONGO_SECRET_KEY] }, async (r
           db.doc(`bookingSlots/${fresh.get('preferredDate')}T${fresh.get('preferredTime')}`),
         );
       }
+    }
+    if (kind === 'order') {
+      cancelInstallations(tx, fresh, installations, {
+        id: staff.uid,
+        name: staff.name,
+        role: staff.role,
+      });
     }
     if (kind === 'booking') {
       stageEvent(

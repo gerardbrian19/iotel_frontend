@@ -66,6 +66,14 @@
       @if (canReschedule()) {
         <button nz-button nzSize="small" [disabled]="busy()" (click)="openReschedule()">Reschedule</button>
       }
+    } @else if (payAtCheckout()) {
+      <a nz-button nzType="primary" nzSize="small" class="brand-btn" routerLink="/customer/checkout">
+        <span nz-icon nzType="shopping-cart"></span> Pay at checkout
+      </a>
+    } @else if (!isStaff() && linkedOrder() && booking().status === 'Confirmed') {
+      <a nz-button nzType="primary" nzSize="small" class="brand-btn" [routerLink]="['/customer/orders', linkedOrder()!.orderId, 'confirmation']">
+        View order {{ linkedOrder()!.code }}
+      </a>
     } @else if (customerCanPay()) {
       <button nz-button nzType="primary" nzSize="small" class="brand-btn" [disabled]="busy()" [nzLoading]="busy()" (click)="pay()">
         <span nz-icon nzType="credit-card"></span> Pay online {{ booking().quote?.amount | currency: 'PHP' : 'symbol-narrow' : '1.0-2' }}
@@ -161,8 +169,13 @@
   <ng-container *nzModalContent>
     <form nz-form [formGroup]="quoteForm" nzLayout="vertical" (ngSubmit)="saveQuote()">
       <p class="modal-copy">
-        Send this only after agreeing the price and date with {{ booking().customerName }} in chat. They will be asked to pay
-        this amount, and the booking is confirmed once they do.
+        Send this only after agreeing the price and date with {{ booking().customerName }} in chat.
+        @if (withOrder()) {
+          This installation was asked for at checkout: they pay this amount together with their products, and it is
+          booked once that order is paid.
+        } @else {
+          They will be asked to pay this amount, and the booking is confirmed once they do.
+        }
       </p>
       <nz-form-item>
         <nz-form-label nzRequired>Amount to charge (₱)</nz-form-label>
@@ -176,7 +189,9 @@
           <textarea nz-input formControlName="note" rows="3" maxlength="500" placeholder="What the amount covers"></textarea>
         </nz-form-control>
       </nz-form-item>
-      <label nz-checkbox formControlName="allowOnsite">Let the customer pay on site (at or after the service)</label>
+      @if (!withOrder()) {
+        <label nz-checkbox formControlName="allowOnsite">Let the customer pay on site (at or after the service)</label>
+      }
       <div class="modal-footer">
         <button nz-button type="button" (click)="quoteVisible.set(false)">Close</button>
         <button nz-button nzType="primary" class="brand-btn" type="submit" [disabled]="quoteForm.invalid || busy()" [nzLoading]="busy()">
