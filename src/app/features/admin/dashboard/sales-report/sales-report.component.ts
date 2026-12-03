@@ -11,6 +11,7 @@ import { NzRadioModule } from 'ng-zorro-antd/radio';
 import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzTableModule } from 'ng-zorro-antd/table';
 import { Booking, Order } from '../../../../core/models';
+import { AuthService } from '../../../../core/services/auth.service';
 import {
   REPORT_METHOD_FILTERS,
   REPORT_PERIODS,
@@ -51,6 +52,7 @@ import { XLSX_MIME } from '../../../../shared/utils/xlsx-writer';
 })
 export class SalesReportComponent {
   private readonly msg = inject(NzMessageService);
+  private readonly auth = inject(AuthService);
 
   readonly orders = input.required<readonly Order[]>();
   readonly bookings = input.required<readonly Booking[]>();
@@ -103,8 +105,13 @@ export class SalesReportComponent {
 
   /** Opens the report as a printable page; the browser's print dialog saves it as PDF. */
   print(): void {
+    const account = this.auth.currentUser();
+    const role = account?.role ? `${account.role[0].toUpperCase()}${account.role.slice(1)}` : 'Admin';
+    const printedBy = account?.name?.trim() || 'IOTEL Account';
     const url = URL.createObjectURL(
-      new Blob([reportPrintHtml(this.report())], { type: 'text/html;charset=utf-8' }),
+      new Blob([reportPrintHtml(this.report(), new Date(), printedBy, role)], {
+        type: 'text/html;charset=utf-8',
+      }),
     );
     const opened = window.open(url, '_blank');
     setTimeout(() => URL.revokeObjectURL(url), 60_000);

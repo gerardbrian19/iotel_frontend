@@ -125,7 +125,12 @@ function when(iso: string): string {
  * A self-contained HTML page of the report, laid out for A4 landscape, that opens the browser's print dialog
  * (where "Save as PDF" makes the PDF). Every value from the data is HTML-escaped; the page loads nothing external.
  */
-export function reportPrintHtml(report: SalesReport, generatedAt = new Date()): string {
+export function reportPrintHtml(
+  report: SalesReport,
+  generatedAt = new Date(),
+  printedBy = 'IOTEL Account',
+  printedRole = 'Admin',
+): string {
   const details = reportDetails(report, generatedAt)
     .map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`)
     .join('');
@@ -156,11 +161,17 @@ export function reportPrintHtml(report: SalesReport, generatedAt = new Date()): 
 <style>
   @page { size: A4 landscape; margin: 14mm; }
   * { box-sizing: border-box; }
-  body { margin: 24px; font: 12px/1.4 Arial, Helvetica, sans-serif; color: #1A1A1A; background: #FFFFFF; }
-  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #CC2020; padding-bottom: 8px; margin-bottom: 16px; }
-  .brand { font-size: 22px; font-weight: 900; letter-spacing: 4px; }
-  .brand small { display: block; font-size: 9px; letter-spacing: 3px; color: #C9A84C; }
-  h1 { margin: 0; font-size: 18px; }
+  body { margin: 24px; font: 12px/1.45 Arial, Helvetica, sans-serif; color: #1A1A1A; background: #FFFFFF; }
+  .actions { margin-bottom: 16px; }
+  .actions button { padding: 9px 18px; border: 0; border-radius: 6px; background: #CC2020; color: #FFFFFF; font-weight: 700; cursor: pointer; }
+  .report-header { position: relative; display: grid; grid-template-columns: 190px 1fr 190px; align-items: center; border-bottom: 3px solid #CC2020; padding: 8px 0 14px; margin-bottom: 16px; }
+  .brand { font-size: 25px; line-height: 1; font-weight: 900; letter-spacing: 5px; color: #1A1A1A; }
+  .brand small { display: block; margin-top: 5px; font-size: 9px; letter-spacing: 3px; color: #C9A84C; }
+  .report-title { text-align: center; }
+  .report-title h1 { margin: 0; color: #1A1A1A; font-size: 24px; line-height: 1.15; font-weight: 900; letter-spacing: 0.2px; }
+  .report-title h1 span { color: #CC2020; }
+  .report-title .underline { width: 72px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: #CC2020; }
+  .header-spacer { height: 1px; }
   h2 { margin: 20px 0 8px; font-size: 14px; }
   table { width: 100%; border-collapse: collapse; }
   .details { width: auto; margin-bottom: 8px; }
@@ -172,15 +183,16 @@ export function reportPrintHtml(report: SalesReport, generatedAt = new Date()): 
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .total td { font-weight: 700; background: #FFF8E6; border-top: 2px solid #1A1A1A; }
   .empty { color: #8C8C8C; }
-  .actions { margin-bottom: 16px; }
-  .actions button { padding: 8px 16px; border: 0; border-radius: 6px; background: #CC2020; color: #FFFFFF; font-weight: 700; cursor: pointer; }
+  .print-footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #D9D9D9; display: flex; justify-content: space-between; align-items: flex-end; color: #595959; font-size: 10px; }
+  .printed-by strong { color: #CC2020; }
   @media print { body { margin: 0; } .actions { display: none; } thead { display: table-header-group; } }
 </style></head>
 <body>
   <div class="actions"><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
-  <header>
+  <header class="report-header">
     <div class="brand">IOTEL<small>BY GOLDCOMM</small></div>
-    <h1>${title}</h1>
+    <div class="report-title"><h1>${title.replace('IOTEL ', '<span>IOTEL</span> ')}</h1><div class="underline"></div></div>
+    <div class="header-spacer"></div>
   </header>
   <table class="details">${details}</table>
   <h2>Summary</h2>
@@ -196,6 +208,14 @@ export function reportPrintHtml(report: SalesReport, generatedAt = new Date()): 
         ).join('')}</tr></thead><tbody>${rows}</tbody></table>`
       : '<p class="empty">No paid orders or bookings in this period for this payment method.</p>'
   }
+  <footer class="print-footer">
+    <div class="printed-by">PRINTED BY <strong>${escapeHtml(printedRole.toUpperCase())} ${escapeHtml(printedBy.toUpperCase())}</strong></div>
+    <div>Generated on ${escapeHtml(
+      generatedAt.toLocaleString('en-PH', {
+        month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+      }),
+    )}</div>
+  </footer>
   <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script>
 </body></html>`;
 }

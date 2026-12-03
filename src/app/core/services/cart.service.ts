@@ -1,7 +1,53 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CartItem, Product } from '../models';
 import { shippingFeeForItems } from '../shipping/shipping-calc';
+import { AuthService } from './auth.service';
 import { ProductService } from './product.service';
+
+/** localStorage key of an account's saved cart. */
+const CART_KEY = 'iotel.cart';
+/** Most lines kept, matching MAX_ORDER_LINES in functions/src/payments.ts. */
+const MAX_LINES = 50;
+
+/** The cart saved for this account in this browser; anything malformed is dropped. */
+function loadCart(uid: string): CartItem[] {
+  try {
+    const raw = localStorage.getItem(`${CART_KEY}.${uid}`);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(
+        (i): i is CartItem =>
+          !!i &&
+          typeof i.productId === 'string' &&
+          !!i.productId &&
+          typeof i.name === 'string' &&
+          typeof i.price === 'number' &&
+          Number.isFinite(i.price) &&
+          Number.isInteger(i.qty) &&
+          i.qty > 0,
+      )
+      .slice(0, MAX_LINES)
+      .map((i) => ({
+        productId: i.productId,
+        name: i.name,
+        price: i.price,
+        qty: Math.min(i.qty, 999),
+        imageUrl: typeof i.imageUrl === 'string' ? i.imageUrl : '',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveCart(uid: string, items: readonly CartItem[]): void {
+  try {
+    if (items.length) localStorage.setItem(`${CART_KEY}.${uid}`, JSON.stringify(items));
+    else localStorage.removeItem(`${CART_KEY}.${uid}`);
+  } catch {
+    // Private mode or storage full: the cart still works, it just isn't kept after a reload.
+  }
+}
 
 /**
  * unavailable – inactive, deleted, without a price, or out of stock.
@@ -53,11 +99,23 @@ export function cartProblems(
   return problems;
 }
 
+/**
+ * The customer's cart. It is saved per account in this browser's localStorage (`iotel.cart.<uid>`), so it survives a
+ * reload and signing out and back in; signing out only hides it, and another account on the same browser has its own.
+ * Prices, names and pictures are refreshed from the live catalog, and checkout re-checks everything server-side.
+ */
 @Injectable({ providedIn: 'root' })
 export class CartService {
   private readonly products = inject(ProductService);
+  private readonly auth = inject(AuthService);
 
   readonly items = signal<CartItem[]>([]);
+  /** The account whose saved cart `items` holds; nothing is saved until it is loaded. */
+  private readonly loadedFor = signal<string | null>(null);
+  private readonly uid = computed(() => {
+    const user = this.auth.currentUser();
+    return user?.role === 'customer' ? user.id : null;
+  });
 
   /** Lines that can't be bought as they are right now. Empty until the catalog has loaded. */
   readonly problems = computed(() =>
@@ -65,6 +123,20 @@ export class CartService {
   );
 
   constructor() {
+    // Load the signed-in customer's saved cart; signing out empties the screen but keeps what was saved.
+    effect(() => {
+      const uid = this.uid();
+      untracked(() => {
+        this.items.set(uid ? loadCart(uid) : []);
+        this.loadedFor.set(uid);
+      });
+    });
+    // Save every change for that account.
+    effect(() => {
+      const items = this.items();
+      const uid = this.loadedFor();
+      if (uid && uid === untracked(this.uid)) saveCart(uid, items);
+    });
     // Keep the lines in step with the live catalog, so the customer always sees (and pays) the current price.
     effect(() => {
       const catalog = this.products.byId();

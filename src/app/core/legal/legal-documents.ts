@@ -37,8 +37,8 @@ export interface LegalDocument {
   sections: readonly LegalSection[];
 }
 
-export const TERMS_VERSION = '1.8';
-export const PRIVACY_VERSION = '1.5';
+export const TERMS_VERSION = '1.9';
+export const PRIVACY_VERSION = '1.6';
 
 const CONTACT_CONFIRM =
   'Goldcomm Corporation to provide: registered business address, customer-support email address and telephone number, and business hours.';
@@ -163,7 +163,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
       blocks: [
         {
           kind: 'p',
-          text: 'Your cart is kept only in the open browser tab. It is not saved to your account, so it is cleared if you reload the page, close the tab or sign out. You cannot add more of an item than is currently in stock.',
+          text: 'The products you add to your cart stay there when you reload the page, close the tab, or sign out and sign back in on the same browser and device, until you remove them, check out or clear your cart. The cart is saved in that browser only, not in your account, so it does not appear on another device or browser, and clearing your browser data removes it. Adding a product to your cart does not reserve it: prices and stock are checked again at checkout, and you cannot add more of an item than is currently in stock.',
         },
         {
           kind: 'p',
@@ -697,7 +697,7 @@ export const PRIVACY_POLICY: LegalDocument = {
           kind: 'list',
           items: [
             "Firebase Authentication saves your sign-in session in your browser's storage (IndexedDB) so that you stay signed in. Signing out removes it.",
-            'Your cart is kept only in the memory of the open page and is not saved; it disappears when you reload or close the page.',
+            'Your cart (the products, quantities and prices you added) is saved in your browser\'s local storage, separately for each account, so it is still there after you reload the page or sign out and back in on that browser. It stays on your device and is not sent to IOTEL until you check out. It is removed when you remove the items, check out or clear your cart, or when you clear your browser data; on a shared device, clear your cart before you leave.',
           ],
         },
         {

@@ -37,6 +37,7 @@
         </li>
         <li nz-menu-item routerLink="/admin/bookings" routerLinkActive="ant-menu-item-selected" (click)="closeDrawer()">
           <span nz-icon nzType="calendar"></span><span>Bookings</span>
+          @if (bookingsToAct()) { <nz-badge nzStandalone [nzCount]="bookingsToAct()" class="menu-badge" /> }
         </li>
         <li nz-menu-item routerLink="/admin/payments" routerLinkActive="ant-menu-item-selected" (click)="closeDrawer()">
           <span nz-icon nzType="audit"></span><span>Payments</span>
@@ -54,6 +55,7 @@
         </li>
         <li nz-menu-item routerLink="/admin/messages" routerLinkActive="ant-menu-item-selected" (click)="closeDrawer()">
           <span nz-icon nzType="message"></span><span>Messages</span>
+          @if (unreadChats()) { <nz-badge nzStandalone [nzCount]="unreadChats()" class="menu-badge" /> }
         </li>
         <li nz-menu-item routerLink="/admin/users" routerLinkActive="ant-menu-item-selected" (click)="closeDrawer()">
           <span nz-icon nzType="team"></span><span>Users</span>
@@ -108,6 +110,7 @@
         </li>
         <li nz-menu-item routerLink="/admin/bookings" routerLinkActive="ant-menu-item-selected">
           <span nz-icon nzType="calendar"></span><span>Bookings</span>
+          @if (bookingsToAct()) { <nz-badge nzStandalone [nzCount]="bookingsToAct()" class="menu-badge" /> }
         </li>
         <li nz-menu-item routerLink="/admin/payments" routerLinkActive="ant-menu-item-selected">
           <span nz-icon nzType="audit"></span><span>Payments</span>
@@ -125,6 +128,7 @@
         </li>
         <li nz-menu-item routerLink="/admin/messages" routerLinkActive="ant-menu-item-selected">
           <span nz-icon nzType="message"></span><span>Messages</span>
+          @if (unreadChats()) { <nz-badge nzStandalone [nzCount]="unreadChats()" class="menu-badge" /> }
         </li>
         <li nz-menu-item routerLink="/admin/users" routerLinkActive="ant-menu-item-selected">
           <span nz-icon nzType="team"></span><span>Users</span>
@@ -152,3 +156,6 @@
 
   </nz-layout>
 </nz-layout>
+
+<!-- Once per sign-in: out-of-stock and low-stock products -->
+<app-stock-alert />

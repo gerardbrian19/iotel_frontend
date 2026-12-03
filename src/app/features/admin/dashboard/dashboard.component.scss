@@ -56,9 +56,54 @@
   margin-bottom: 20px;
 }
 .sales-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin: 0 0 8px;
+  padding: 14px 18px;
+  border-left: 4px solid #C9A84C;
+  border-radius: 8px;
+  background: #FFF8E6;
+}
+.sales-summary-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sales-summary-label {
+  color: #9A7B2C;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.sales-summary-total {
+  color: #CC2020;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.sales-summary-note {
+  color: #595959;
   font-size: 13px;
-  color: #737373;
-  margin: 0;
+}
+.sales-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sales-chip {
+  padding: 4px 12px;
+  border: 1px solid #C9A84C;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #1A1A1A;
+  font-size: 13px;
+  strong {
+    color: #CC2020;
+  }
 }
 .summary-grid {
   display: grid;

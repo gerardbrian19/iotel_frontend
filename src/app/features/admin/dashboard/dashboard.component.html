@@ -48,11 +48,25 @@
         }
       </nz-radio-group>
     </ng-template>
-    <p class="sales-summary">
-      {{ salesTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0' }} from delivered orders and paid
-      services in
-      {{ salesPeriodView().span }}
-    </p>
+    <div class="sales-summary">
+      <div class="sales-summary-main">
+        <span class="sales-summary-label">Total sales · {{ salesPeriodView().span }}</span>
+        <span class="sales-summary-total">{{
+          salesTotal() | currency: 'PHP' : 'symbol-narrow' : '1.0-0'
+        }}</span>
+        <span class="sales-summary-note">From delivered orders and paid services</span>
+      </div>
+      <div class="sales-summary-chips">
+        <span class="sales-chip">
+          <strong>{{ salesOrderCount() }}</strong>
+          delivered {{ salesOrderCount() === 1 ? 'order' : 'orders' }}
+        </span>
+        <span class="sales-chip">
+          <strong>{{ salesBookingCount() }}</strong>
+          paid {{ salesBookingCount() === 1 ? 'service' : 'services' }}
+        </span>
+      </div>
+    </div>
     <app-sales-chart [data]="sales()" [label]="'Sales per ' + salesPeriod()" />
   </nz-card>
 

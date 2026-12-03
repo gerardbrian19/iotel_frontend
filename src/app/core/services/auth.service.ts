@@ -139,6 +139,14 @@ export class AuthService {
   private readonly _notice = signal<string | null>(null);
   readonly notice = this._notice.asReadonly();
 
+  /**
+   * When the current Firebase session signed in (it changes on every sign-in, and is shared by every tab); null when
+   * signed out. Lets a once-per-sign-in notice (the admin stock alert) tell a new sign-in from a reload.
+   */
+  signedInAt(): string | null {
+    return this.auth.currentUser?.metadata.lastSignInTime ?? null;
+  }
+
   private pendingProfile: User | null = null;
   private resolver: MultiFactorResolver | null = null;
   private totpSecret: TotpSecret | null = null;

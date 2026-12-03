@@ -83,6 +83,8 @@ export class DashboardComponent {
     salesSeries(this.orders(), this.bookingService.bookings(), this.salesPeriod()),
   );
   readonly salesTotal = computed(() => this.sales().reduce((s, m) => s + m.total, 0));
+  readonly salesOrderCount = computed(() => this.sales().reduce((s, m) => s + m.orders, 0));
+  readonly salesBookingCount = computed(() => this.sales().reduce((s, m) => s + m.bookings, 0));
 
   readonly payments = computed(() => paymentSummary(this.orders(), this.bookingService.bookings()));
   readonly bookings = computed(() => bookingSummary(this.bookingService.bookings()));
